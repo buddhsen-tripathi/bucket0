@@ -56,6 +56,7 @@ Request `Accept: text/markdown` on `/`, `/docs`, `/pricing`, or `/tools` for mar
 Browser-based tools — files never leave the device.
 - PDF: merge, split, extract, protect, unlock, sign, watermark, redact, organize, page numbers, JPG to PDF
 - Image: resize, rotate, crop, compress, convert, watermark, filter
+- File: lossless compression of any file type to ZIP, unzip archives, remove metadata from photos, PDFs and Office files (location, author, dates)
 
 ## Pricing
 

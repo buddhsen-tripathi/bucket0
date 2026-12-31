@@ -91,9 +91,8 @@ export default function DownloadAppPage() {
 
         <div className="rise mt-14 md:mt-20" style={delay(420)}>
           <BrushPanel
-            id="app-hero"
             tone={resolvedTheme === "dark" ? "night" : "lilac"}
-            className="rounded-[14px] max-md:!bg-transparent max-md:after:!hidden max-md:[&>svg]:hidden"
+            className="rounded-[14px] max-md:!bg-transparent max-md:[&>picture]:hidden"
           >
             <div aria-hidden inert className="flex items-start justify-center gap-6 md:h-[560px] md:px-8 md:pt-14 lg:gap-12">
               <BucketsPhone className="max-lg:hidden lg:mt-20" />
@@ -122,7 +121,7 @@ export default function DownloadAppPage() {
       </section>
 
       <section className={cn(container, "pt-24 pb-8 md:pt-32")}>
-        <BrushPanel id="app-closing" tone="night" className="reveal rounded-[14px] text-white">
+        <BrushPanel tone="night" className="reveal rounded-[14px] text-white">
           <div className="flex min-h-[280px] flex-col items-start justify-end gap-8 p-8 md:p-14 lg:flex-row lg:items-end lg:justify-between">
             <div>
               <h2 className="display max-w-2xl text-balance text-[clamp(34px,4.6vw,60px)] leading-[1.02]">Take your files with you</h2>

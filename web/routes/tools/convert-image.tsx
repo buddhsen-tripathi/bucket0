@@ -1,10 +1,9 @@
 
 import { useState, useCallback, useMemo, useEffect } from "react";
-import { Loader2, Download, RotateCcw } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/shared/utils";
 import ToolPageLayout from "@/components/pdf-tools/ToolPageLayout";
 import FileDropZone from "@/components/pdf-tools/FileDropZone";
+import { PanelGroup, Segmented, ToolActions, ToolWorkspace, stage } from "@/components/pdf-tools/ToolWorkspace";
 import { IMAGE_TOOLS } from "@/components/pdf-tools/tool-config";
 import { useImageTool } from "@/hooks/useImageTool";
 import { exceedsCanvasLimit } from "@/lib/shared/image-format-utils";
@@ -22,6 +21,44 @@ const FORMAT_OPTIONS: { id: OutputFormat; label: string; ext: string; mime: stri
   { id: "bmp", label: "BMP", ext: "bmp", mime: "image/bmp" },
 ];
 
+/** Encodes canvas pixels as an uncompressed 24-bit BMP; browsers can't produce BMP from a canvas. */
+function encodeBmp(image: ImageData): Blob {
+  const { width, height, data } = image;
+  const rowSize = Math.ceil((width * 3) / 4) * 4; // rows are padded to 4 bytes
+  const pixelBytes = rowSize * height;
+  const buffer = new ArrayBuffer(54 + pixelBytes);
+  const view = new DataView(buffer);
+
+  // BITMAPFILEHEADER
+  view.setUint8(0, 0x42); // "B"
+  view.setUint8(1, 0x4d); // "M"
+  view.setUint32(2, buffer.byteLength, true);
+  view.setUint32(10, 54, true); // pixel data offset
+  // BITMAPINFOHEADER
+  view.setUint32(14, 40, true);
+  view.setInt32(18, width, true);
+  view.setInt32(22, height, true); // positive height: rows stored bottom-up
+  view.setUint16(26, 1, true); // planes
+  view.setUint16(28, 24, true); // bits per pixel
+  view.setUint32(34, pixelBytes, true);
+  view.setInt32(38, 2835, true); // 72 DPI
+  view.setInt32(42, 2835, true);
+
+  const pixels = new Uint8Array(buffer, 54);
+  for (let y = 0; y < height; y++) {
+    const rowStart = (height - 1 - y) * rowSize;
+    for (let x = 0; x < width; x++) {
+      const src = (y * width + x) * 4;
+      const dst = rowStart + x * 3;
+      pixels[dst] = data[src + 2]; // BMP stores BGR
+      pixels[dst + 1] = data[src + 1];
+      pixels[dst + 2] = data[src];
+    }
+  }
+
+  return new Blob([buffer], { type: "image/bmp" });
+}
+
 export default function ConvertImagePage() {
   const {
     file,
@@ -36,9 +73,18 @@ export default function ConvertImagePage() {
     setResult,
     download,
     reset,
+    resultFilename,
   } = useImageTool();
 
   const [format, setFormat] = useState<OutputFormat>("png");
+  // Chrome's canvas can't encode AVIF and silently returns PNG instead, so only offer AVIF where it really works.
+  const [avifSupported, setAvifSupported] = useState(false);
+
+  useEffect(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    canvas.toBlob((b) => setAvifSupported(b?.type === "image/avif"), "image/avif");
+  }, []);
 
   const currentFormat = useMemo((): OutputFormat | null => {
     if (!file) return null;
@@ -49,8 +95,8 @@ export default function ConvertImagePage() {
   }, [file]);
 
   const availableFormats = useMemo(
-    () => FORMAT_OPTIONS.filter((f) => f.id !== currentFormat),
-    [currentFormat]
+    () => FORMAT_OPTIONS.filter((f) => f.id !== currentFormat && (f.id !== "avif" || avifSupported)),
+    [currentFormat, avifSupported]
   );
 
   // Auto-select first available format when file changes
@@ -81,20 +127,33 @@ export default function ConvertImagePage() {
       canvas.width = imageEl.naturalWidth;
       canvas.height = imageEl.naturalHeight;
       const ctx = canvas.getContext("2d")!;
+      if (format === "jpeg" || format === "bmp") {
+        // These formats have no transparency; fill white so transparent areas don't turn black.
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
       ctx.drawImage(imageEl, 0, 0);
 
       const selected = FORMAT_OPTIONS.find((f) => f.id === format)!;
 
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob(
-          (b) => {
-            if (b) resolve(b);
-            else reject(new Error(`Failed to convert to ${selected.label}.`));
-          },
-          selected.mime,
-          format === "jpeg" ? 0.92 : undefined
-        );
-      });
+      const blob =
+        format === "bmp"
+          ? encodeBmp(ctx.getImageData(0, 0, canvas.width, canvas.height))
+          : await new Promise<Blob>((resolve, reject) => {
+              canvas.toBlob(
+                (b) => {
+                  if (b) resolve(b);
+                  else reject(new Error(`Failed to convert to ${selected.label}.`));
+                },
+                selected.mime,
+                format === "jpeg" ? 0.92 : undefined
+              );
+            });
+
+      // Browsers fall back to PNG for formats they can't encode; never save it under another format's name.
+      if (blob.type !== selected.mime) {
+        throw new Error(`This browser can't save ${selected.label} images. Choose another format.`);
+      }
 
       const baseName = file.name.replace(/\.[^.]+$/, "");
       setResult(blob, `${baseName}.${selected.ext}`);
@@ -107,107 +166,63 @@ export default function ConvertImagePage() {
     }
   }, [imageEl, file, format, setIsProcessing, setError, setResult]);
 
+  const dropZone = (
+    <FileDropZone
+      accept="image/*"
+      files={file ? [file] : []}
+      onFiles={(files) => setFile(files[0] || null)}
+      onRemove={() => setFile(null)}
+      label="Drop your image here or click to browse"
+      sublabel="PNG, JPG, WebP, AVIF, BMP up to 100MB"
+    />
+  );
+
   return (
     <ToolPageLayout tool={tool}>
-      <div className="space-y-6">
-        <FileDropZone
-          accept="image/*"
-          files={file ? [file] : []}
-          onFiles={(files) => setFile(files[0] || null)}
-          onRemove={() => setFile(null)}
-          label="Drop your image here or click to browse"
-          sublabel="PNG, JPG, WebP, AVIF, BMP up to 100MB"
-        />
-
-        {file && imageUrl && (
-          <>
-            {/* Preview */}
-            <div className="bg-card border border-border rounded-xl p-4">
-              <h3 className="text-sm font-medium text-foreground mb-3">Preview</h3>
-              <div className="flex justify-center">
-                <img
-                  src={imageUrl}
-                  alt="Preview"
-                  className="max-h-64 rounded-lg object-contain"
-                />
-              </div>
+      {!(file && imageUrl) ? (
+        dropZone
+      ) : (
+        <ToolWorkspace
+          stage={
+            <div className={cn(stage, "flex-col gap-3")}>
+              <img src={imageUrl} alt="Preview" className="max-h-[480px] max-w-full rounded-[4px] object-contain" />
               {imageEl && (
-                <p className="text-xs text-muted-foreground text-center mt-2">
-                  {imageEl.naturalWidth} x {imageEl.naturalHeight}px
+                <p className="font-mono text-[12px] text-[var(--ink-soft)]">
+                  {imageEl.naturalWidth} × {imageEl.naturalHeight}px
                 </p>
               )}
             </div>
-
-            {/* Format selection */}
-            <div className="bg-card border border-border rounded-xl p-4 space-y-3">
-              <h3 className="text-sm font-medium text-foreground">Convert to</h3>
-              <div className={cn("grid gap-2", availableFormats.length <= 4 ? "grid-cols-4" : "grid-cols-5")}>
-                {availableFormats.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setFormat(opt.id)}
-                    disabled={isProcessing}
-                    className={cn(
-                      "flex flex-col items-center gap-1 rounded-lg border p-3 transition-all",
-                      "text-sm hover:border-primary/50",
-                      format === opt.id
-                        ? "border-primary bg-primary/5 ring-1 ring-primary/20"
-                        : "border-border bg-muted/30"
-                    )}
-                  >
-                    <span className="font-medium text-foreground">
-                      {opt.label}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </>
-        )}
-
-        {error && (
-          <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-sm">
-            {error}
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            onClick={handleConvert}
-            disabled={isProcessing || !file}
-            size="lg"
-          >
-            {isProcessing ? (
-              <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                Converting...
-              </>
-            ) : (
-              "Convert"
-            )}
-          </Button>
-
-          {result && (
+          }
+          panel={
             <>
-              <Button onClick={download} variant="outline" size="lg">
-                <Download className="w-4 h-4 mr-2" />
-                Download
-              </Button>
-              <Button onClick={reset} variant="ghost" size="lg">
-                <RotateCcw className="w-4 h-4 mr-2" />
-                Start Over
-              </Button>
+              <PanelGroup label="File">{dropZone}</PanelGroup>
+              <PanelGroup label="Convert to">
+                <Segmented
+                  label="Output format"
+                  value={format}
+                  onChange={(f) => {
+                    setFormat(f);
+                    setResult(null);
+                  }}
+                  options={availableFormats.map((opt) => ({ value: opt.id, label: opt.label }))}
+                />
+              </PanelGroup>
+              <ToolActions
+                label="Convert"
+                busyLabel="Converting..."
+                onRun={handleConvert}
+                busy={isProcessing}
+                error={error}
+                done={!!result}
+                onDownload={download}
+                result={result}
+                resultName={resultFilename}
+                onReset={reset}
+              />
             </>
-          )}
-        </div>
-
-        {result && (
-          <div className="p-3 bg-success/10 border border-success/20 rounded-lg text-success dark:text-success text-sm">
-            Image converted successfully. Click &quot;Download&quot; to save.
-          </div>
-        )}
-      </div>
+          }
+        />
+      )}
     </ToolPageLayout>
   );
 }

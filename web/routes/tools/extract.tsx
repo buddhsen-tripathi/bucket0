@@ -1,20 +1,21 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { PDFDocument } from "pdf-lib";
-import { Loader2, Download, RotateCcw, FileText } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import ToolPageLayout from "@/components/pdf-tools/ToolPageLayout";
 import FileDropZone from "@/components/pdf-tools/FileDropZone";
+import PdfPagePreview from "@/components/pdf-tools/PdfPagePreview";
+import { PanelGroup, ToolActions, ToolWorkspace, field, stage } from "@/components/pdf-tools/ToolWorkspace";
 import { PDF_TOOLS } from "@/components/pdf-tools/tool-config";
 import { usePdfTool } from "@/hooks/usePdfTool";
+import { ENCRYPTED_PDF_MESSAGE, loadPdf } from "@/lib/shared/load-pdf";
 import { cn } from "@/lib/shared/utils";
 import { nextMeta } from "@/web/compat/meta";
 
 const tool = PDF_TOOLS.find((t) => t.slug === "extract")!;
 
 /**
- * Parses a range string like "1, 3-5, 8" into an array of 0-based page indices.
- * Validates against the total page count.
+ * Parses a range string like "1, 3-5, 8" into an array of 0-based page indices, in the order typed
+ * (a page typed twice is kept once, where it first appears). Validates against the total page count.
  */
 function parsePageRanges(
   input: string,
@@ -75,9 +76,7 @@ function parsePageRanges(
     return { pages: [], error: "No valid pages specified." };
   }
 
-  // Sort pages in ascending order
-  const sorted = Array.from(pages).sort((a, b) => a - b);
-  return { pages: sorted, error: null };
+  return { pages: Array.from(pages), error: null };
 }
 
 export default function ExtractPagesPage() {
@@ -93,6 +92,7 @@ export default function ExtractPagesPage() {
     setResult,
     download,
     reset,
+    resultFilename,
   } = usePdfTool({ multiple: false });
 
   const [pageCount, setPageCount] = useState<number>(0);
@@ -110,17 +110,18 @@ export default function ExtractPagesPage() {
     let cancelled = false;
     (async () => {
       try {
-        const arrayBuffer = await file.arrayBuffer();
-        const pdf = await PDFDocument.load(arrayBuffer, {
-          ignoreEncryption: true,
-        });
+        const pdf = await loadPdf(file);
         if (!cancelled) {
           setPageCount(pdf.getPageCount());
         }
-      } catch {
+      } catch (err) {
         if (!cancelled) {
           setPageCount(0);
-          setError("Could not read this PDF. The file may be corrupted.");
+          setError(
+            err instanceof Error && err.message === ENCRYPTED_PDF_MESSAGE
+              ? err.message
+              : "Could not read this PDF. The file may be corrupted."
+          );
         }
       }
     })();
@@ -144,10 +145,7 @@ export default function ExtractPagesPage() {
     setError(null);
 
     try {
-      const arrayBuffer = await file.arrayBuffer();
-      const sourcePdf = await PDFDocument.load(arrayBuffer, {
-        ignoreEncryption: true,
-      });
+      const sourcePdf = await loadPdf(file);
       const newPdf = await PDFDocument.create();
       const copiedPages = await newPdf.copyPages(sourcePdf, pages);
       copiedPages.forEach((page) => newPdf.addPage(page));
@@ -175,201 +173,112 @@ export default function ExtractPagesPage() {
       : null;
   const validPageCount = parsedPreview?.pages?.length ?? 0;
 
+  const dropZone = (
+    <FileDropZone
+      accept=".pdf"
+      multiple={false}
+      files={files}
+      onFiles={addFiles}
+      onRemove={removeFile}
+      label="Drop your PDF here or click to browse"
+    />
+  );
+
+  const pickPages = (range: string) => {
+    setPageRange(range);
+    setError(null);
+    setResult(null);
+  };
+  const pageNumbers = Array.from({ length: pageCount }, (_, i) => i + 1);
+  const quickPicks: [string, string, boolean][] = [
+    ["First", "1", true],
+    ["Last", String(pageCount), true],
+    ["Odd", pageNumbers.filter((n) => n % 2 === 1).join(", "), pageCount > 2],
+    ["Even", pageNumbers.filter((n) => n % 2 === 0).join(", "), pageCount > 2],
+    ["All", `1-${pageCount}`, true],
+  ];
+
   return (
     <ToolPageLayout tool={tool}>
-      <div className="space-y-6">
-        {/* File drop zone */}
-        <FileDropZone
-          accept=".pdf"
-          multiple={false}
-          files={files}
-          onFiles={addFiles}
-          onRemove={removeFile}
-          label="Drop your PDF here or click to browse"
-          sublabel="Select a PDF file to extract pages from"
-        />
-
-        {/* File info and page selection */}
-        {sourceFile && pageCount > 0 && (
-          <div className="bg-card border border-border rounded-xl p-5 space-y-5">
-            {/* Page count info */}
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
-                <FileText className="w-5 h-5 text-primary" />
-              </div>
-              <div>
-                <p className="text-sm font-medium text-foreground">
-                  {sourceFile.name}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {pageCount} page{pageCount === 1 ? "" : "s"} available
-                </p>
-              </div>
+      {!(sourceFile && pageCount > 0) ? (
+        <>
+          {error && (
+            <p role="alert" className="mb-4 rounded-[6px] border border-destructive/25 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
+              {error}
+            </p>
+          )}
+          {dropZone}
+        </>
+      ) : (
+        <ToolWorkspace
+          stage={
+            <div className={cn(stage, "flex-col gap-3")}>
+              <PdfPagePreview file={sourceFile} pageNumber={1} width={600} className="max-w-full [&_canvas]:h-auto [&_canvas]:max-w-full" />
+              <p className="font-mono text-[12px] text-[var(--ink-soft)]">
+                {pageCount} page{pageCount === 1 ? "" : "s"}
+              </p>
             </div>
-
-            {/* Page range input */}
-            <div className="space-y-2">
-              <label
-                htmlFor="extract-pages"
-                className="text-sm font-medium text-foreground"
+          }
+          panel={
+            <>
+              <PanelGroup label="File">{dropZone}</PanelGroup>
+              <PanelGroup
+                label="Pages"
+                aside={
+                  validPageCount > 0 &&
+                  !parsedPreview?.error && (
+                    <span className="font-mono text-[11px] text-[var(--ink)]">{validPageCount} selected</span>
+                  )
+                }
               >
-                Pages to Extract
-              </label>
-              <input
-                id="extract-pages"
-                type="text"
-                value={pageRange}
-                onChange={(e) => {
-                  setPageRange(e.target.value);
-                  setError(null);
-                }}
-                placeholder={`e.g., 1, 3-5, ${pageCount}`}
-                className={cn(
-                  "w-full px-4 py-2.5 rounded-lg border bg-background text-foreground text-sm",
-                  "placeholder:text-muted-foreground",
-                  "focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary",
-                  "border-border"
+                <input
+                  id="extract-pages"
+                  type="text"
+                  aria-label="Pages to extract"
+                  value={pageRange}
+                  onChange={(e) => pickPages(e.target.value)}
+                  placeholder={`e.g. 1, 3-5, ${pageCount}`}
+                  className={field}
+                />
+                {pageCount > 1 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {quickPicks
+                      .filter(([, , show]) => show)
+                      .map(([name, range]) => (
+                        <button
+                          key={name}
+                          type="button"
+                          onClick={() => pickPages(range)}
+                          className="border border-[var(--line)] px-2.5 py-1 text-[12px] text-[var(--ink-soft)] transition-colors hover:border-[var(--ink)] hover:text-[var(--ink)]"
+                        >
+                          {name}
+                        </button>
+                      ))}
+                  </div>
                 )}
+              </PanelGroup>
+              <ToolActions
+                label={
+                  validPageCount > 0 && !parsedPreview?.error
+                    ? `Extract ${validPageCount} page${validPageCount === 1 ? "" : "s"}`
+                    : "Extract pages"
+                }
+                busyLabel="Extracting..."
+                onRun={handleExtract}
+                disabled={!pageRange.trim()}
+                busy={isProcessing}
+                error={error}
+                done={!!result}
+                onDownload={download}
+                result={result}
+                resultName={resultFilename}
+                onReset={reset}
+                filename="extracted.pdf"
               />
-              <div className="flex items-center justify-between">
-                <p className="text-xs text-muted-foreground">
-                  Enter page numbers and ranges separated by commas.
-                </p>
-                {validPageCount > 0 && !parsedPreview?.error && (
-                  <p className="text-xs text-primary font-medium">
-                    {validPageCount} page{validPageCount === 1 ? "" : "s"}{" "}
-                    selected
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {/* Quick select buttons */}
-            {pageCount > 1 && (
-              <div className="space-y-2">
-                <p className="text-xs text-muted-foreground">Quick select:</p>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPageRange("1");
-                      setError(null);
-                    }}
-                    className="px-3 py-1.5 text-xs font-medium rounded-md border border-border bg-muted/30 text-muted-foreground hover:border-primary/50 hover:text-foreground transition-colors"
-                  >
-                    First page
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPageRange(String(pageCount));
-                      setError(null);
-                    }}
-                    className="px-3 py-1.5 text-xs font-medium rounded-md border border-border bg-muted/30 text-muted-foreground hover:border-primary/50 hover:text-foreground transition-colors"
-                  >
-                    Last page
-                  </button>
-                  {pageCount > 2 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const odds = Array.from(
-                          { length: pageCount },
-                          (_, i) => i + 1
-                        )
-                          .filter((n) => n % 2 === 1)
-                          .join(", ");
-                        setPageRange(odds);
-                        setError(null);
-                      }}
-                      className="px-3 py-1.5 text-xs font-medium rounded-md border border-border bg-muted/30 text-muted-foreground hover:border-primary/50 hover:text-foreground transition-colors"
-                    >
-                      Odd pages
-                    </button>
-                  )}
-                  {pageCount > 2 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const evens = Array.from(
-                          { length: pageCount },
-                          (_, i) => i + 1
-                        )
-                          .filter((n) => n % 2 === 0)
-                          .join(", ");
-                        setPageRange(evens);
-                        setError(null);
-                      }}
-                      className="px-3 py-1.5 text-xs font-medium rounded-md border border-border bg-muted/30 text-muted-foreground hover:border-primary/50 hover:text-foreground transition-colors"
-                    >
-                      Even pages
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPageRange(`1-${pageCount}`);
-                      setError(null);
-                    }}
-                    className="px-3 py-1.5 text-xs font-medium rounded-md border border-border bg-muted/30 text-muted-foreground hover:border-primary/50 hover:text-foreground transition-colors"
-                  >
-                    All pages
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Error display */}
-        {error && (
-          <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-sm">
-            {error}
-          </div>
-        )}
-
-        {/* Action buttons */}
-        {sourceFile && pageCount > 0 && (
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              onClick={handleExtract}
-              disabled={isProcessing || !pageRange.trim()}
-              size="lg"
-            >
-              {isProcessing ? (
-                <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Extracting...
-                </>
-              ) : validPageCount > 0 && !parsedPreview?.error ? (
-                `Extract ${validPageCount} Page${validPageCount === 1 ? "" : "s"}`
-              ) : (
-                "Extract Pages"
-              )}
-            </Button>
-
-            {result && (
-              <>
-                <Button onClick={download} variant="outline" size="lg">
-                  <Download className="w-4 h-4 mr-2" />
-                  Download extracted.pdf
-                </Button>
-                <Button onClick={reset} variant="ghost" size="lg">
-                  <RotateCcw className="w-4 h-4 mr-2" />
-                  Start Over
-                </Button>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* Success message */}
-        {result && (
-          <div className="p-3 bg-success/10 border border-success/20 rounded-lg text-success dark:text-success text-sm">
-            Pages extracted successfully. Click &quot;Download&quot; to save your file.
-          </div>
-        )}
-      </div>
+            </>
+          }
+        />
+      )}
     </ToolPageLayout>
   );
 }

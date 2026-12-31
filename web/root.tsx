@@ -26,8 +26,6 @@ export const meta = () =>
   nextMeta(constructMetadata({ title: "Bucket0 | Cloud Storage with AgentBucket for AI Agents" }));
 
 export const links = () => [
-  { rel: "preconnect", href: "https://www.googletagmanager.com" },
-  { rel: "preconnect", href: "https://www.google-analytics.com" },
   { rel: "dns-prefetch", href: "https://clerk.bucket0.com" },
 ];
 
@@ -41,12 +39,8 @@ export const middleware = [
 ];
 
 export async function loader(args: LoaderFunctionArgs) {
-  return rootAuthLoader(args, {
-    publishableKey: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
-    secretKey: process.env.CLERK_SECRET_KEY,
-    signInUrl: "/sign-in",
-    signUpUrl: "/sign-up",
-  });
+  // Clerk reads its keys and sign-in URLs from clerkMiddleware above.
+  return rootAuthLoader(args);
 }
 
 // Optional Google Analytics; set at build time to enable it.
@@ -57,6 +51,15 @@ window.dataLayer = window.dataLayer || [];
 function gtag(){dataLayer.push(arguments);}
 gtag('js', new Date());
 gtag('config', ${JSON.stringify(id)});
+// Load the analytics library once the page is idle, so it doesn't compete with the page on slow phones.
+window.addEventListener('load', function () {
+  (window.requestIdleCallback || setTimeout)(function () {
+    var s = document.createElement('script');
+    s.async = true;
+    s.src = ${JSON.stringify(`https://www.googletagmanager.com/gtag/js?id=${id}`)};
+    document.head.appendChild(s);
+  }, { timeout: 4000 });
+});
 `;
 
 export function Layout({ children }: { children: React.ReactNode }) {
@@ -67,12 +70,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <Meta />
         <Links />
-        {GA_MEASUREMENT_ID && (
-          <>
-            <script async src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`} />
-            <script dangerouslySetInnerHTML={{ __html: gaSnippet(GA_MEASUREMENT_ID) }} />
-          </>
-        )}
+        {GA_MEASUREMENT_ID && <script dangerouslySetInnerHTML={{ __html: gaSnippet(GA_MEASUREMENT_ID) }} />}
       </head>
       <body className="antialiased bg-background text-foreground">
         <JsonLd type="organization" />
@@ -86,8 +84,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 
 function Providers({ loaderData, children }: { loaderData: unknown; children: React.ReactNode }) {
+  // Sign-in and sign-up are custom screens, so Clerk's prebuilt UI bundle (~260 KB) is never needed.
   return (
-    <ClerkProvider loaderData={loaderData} signInUrl="/sign-in" signUpUrl="/sign-up">
+    <ClerkProvider loaderData={loaderData} signInUrl="/sign-in" signUpUrl="/sign-up" prefetchUI={false}>
       <ThemeProvider>
         <ToastProvider>
           <ConditionalLayout>{children}</ConditionalLayout>

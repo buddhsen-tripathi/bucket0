@@ -1,6 +1,6 @@
 import HeroSection from "@/components/home-page/HeroSection";
 import { AgentFeatures, McpSection } from "@/components/home-page/AgentSections";
-import { ClosingCta, DriveSection, OpenSourceSection, ToolsSection } from "@/components/home-page/DriveSections";
+import { ClosingCta, DriveSection, OpenSourceSection } from "@/components/home-page/DriveSections";
 import { Pricing } from "@/components/home-page/Pricing";
 import FAQ from "@/components/home-page/FAQ";
 import WebMcpProvider from "@/components/home-page/WebMcpProvider";
@@ -21,7 +21,6 @@ export default function Home() {
       <AgentFeatures />
       <McpSection />
       <DriveSection />
-      <ToolsSection />
       <OpenSourceSection />
       <Pricing />
       <FAQ />

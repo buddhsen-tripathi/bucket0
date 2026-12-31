@@ -1,13 +1,13 @@
 
 import { useState, useCallback, useRef } from "react";
-import { Loader2, Download, GripVertical, X, ArrowDownUp } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { GripVertical, X, ArrowDownUp } from "lucide-react";
 import { cn } from "@/lib/shared/utils";
 import { usePdfTool } from "@/hooks/usePdfTool";
 import { PDF_TOOLS } from "@/components/pdf-tools/tool-config";
 import ToolPageLayout from "@/components/pdf-tools/ToolPageLayout";
 import FileDropZone from "@/components/pdf-tools/FileDropZone";
 import PdfPagePreview from "@/components/pdf-tools/PdfPagePreview";
+import { PanelGroup, ToolActions, ToolWorkspace } from "@/components/pdf-tools/ToolWorkspace";
 import { nextMeta } from "@/web/compat/meta";
 
 const tool = PDF_TOOLS.find((t) => t.slug === "organize")!;
@@ -26,6 +26,7 @@ export default function OrganizePdfPage() {
     setError,
     reset,
     download,
+    resultFilename,
   } = usePdfTool();
 
   const [pageCount, setPageCount] = useState(0);
@@ -45,10 +46,9 @@ export default function OrganizePdfPage() {
       setPageCount(0);
 
       if (newFiles.length > 0) {
+        const { loadPdf, ENCRYPTED_PDF_MESSAGE } = await import("@/lib/shared/load-pdf");
         try {
-          const { PDFDocument } = await import("pdf-lib");
-          const arrayBuffer = await newFiles[0].arrayBuffer();
-          const pdf = await PDFDocument.load(arrayBuffer);
+          const pdf = await loadPdf(newFiles[0]);
           const count = pdf.getPageCount();
           if (count > MAX_PAGES) {
             setError(
@@ -59,8 +59,12 @@ export default function OrganizePdfPage() {
           }
           setPageCount(count);
           setPageOrder(Array.from({ length: count }, (_, i) => i));
-        } catch {
-          setError("Failed to read PDF file. Please ensure it is a valid PDF.");
+        } catch (err) {
+          setError(
+            err instanceof Error && err.message === ENCRYPTED_PDF_MESSAGE
+              ? err.message
+              : "Failed to read PDF file. Please ensure it is a valid PDF."
+          );
         }
       }
     },
@@ -176,10 +180,10 @@ export default function OrganizePdfPage() {
     setIsProcessing(true);
     setError(null);
 
+    const { loadPdf, ENCRYPTED_PDF_MESSAGE } = await import("@/lib/shared/load-pdf");
     try {
       const { PDFDocument } = await import("pdf-lib");
-      const arrayBuffer = await file.arrayBuffer();
-      const src = await PDFDocument.load(arrayBuffer);
+      const src = await loadPdf(file);
       const out = await PDFDocument.create();
 
       for (const pageIdx of pageOrder) {
@@ -192,56 +196,44 @@ export default function OrganizePdfPage() {
       const bytes = await out.save();
       const blob = new Blob([bytes as BlobPart], { type: "application/pdf" });
       setResult(blob, "organized.pdf");
-    } catch {
-      setError("Failed to organize PDF. The file may be corrupted or protected.");
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message === ENCRYPTED_PDF_MESSAGE
+          ? err.message
+          : "Failed to organize PDF. The file may be corrupted or protected."
+      );
     } finally {
       setIsProcessing(false);
     }
   }, [file, pageOrder, removedPages, activePages.length, setIsProcessing, setError, setResult]);
 
+  const dropZone = (
+    <FileDropZone
+      accept=".pdf"
+      multiple={false}
+      files={files}
+      onFiles={handleFiles}
+      onRemove={handleRemoveFile}
+      label="Drop your PDF here or click to browse"
+      sublabel={`.pdf up to 100MB and ${MAX_PAGES} pages`}
+    />
+  );
+
   return (
     <ToolPageLayout tool={tool}>
-      <div className="space-y-6">
-        {/* File upload */}
-        {!result && (
-          <FileDropZone
-            accept=".pdf"
-            multiple={false}
-            files={files}
-            onFiles={handleFiles}
-            onRemove={handleRemoveFile}
-            label="Drop your PDF here or click to browse"
-            sublabel="Single PDF file, up to 100MB and 200 pages"
-          />
-        )}
-
-        {/* Error */}
-        {error && (
-          <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-sm">
-            {error}
-          </div>
-        )}
-
-        {/* Page grid with drag-and-drop reordering */}
-        {file && pageCount > 0 && !result && (
-          <div className="space-y-4">
-            {/* Toolbar */}
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <div className="text-sm text-muted-foreground">
-                {pageCount} {pageCount === 1 ? "page" : "pages"}
-                {removedPages.size > 0 && (
-                  <span className="text-destructive">
-                    {" "}&middot; {removedPages.size} marked for removal
-                  </span>
-                )}
-              </div>
-              <div className="text-xs text-muted-foreground">
-                Drag to reorder &middot; Click <span className="font-mono">&times;</span> to remove
-              </div>
-            </div>
-
-            {/* Page thumbnails grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+      {!(file && pageCount > 0) ? (
+        <div className="space-y-3">
+          {dropZone}
+          {error && (
+            <p role="alert" className="rounded-[6px] border border-destructive/25 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
+              {error}
+            </p>
+          )}
+        </div>
+      ) : (
+        <ToolWorkspace
+          stage={
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
               {pageOrder.map((pageIdx, orderIndex) => {
                 const isRemoved = removedPages.has(pageIdx);
                 const isDragging = dragIndex === orderIndex;
@@ -250,7 +242,7 @@ export default function OrganizePdfPage() {
                 return (
                   <div
                     key={`page-${pageIdx}`}
-                    draggable
+                    draggable={!result}
                     onDragStart={(e) => handleDragStart(e, orderIndex)}
                     onDragOver={(e) => handleDragOver(e, orderIndex)}
                     onDragEnter={(e) => handleDragEnter(e, orderIndex)}
@@ -258,139 +250,98 @@ export default function OrganizePdfPage() {
                     onDrop={(e) => handleDrop(e, orderIndex)}
                     onDragEnd={handleDragEnd}
                     className={cn(
-                      "group relative flex flex-col items-center gap-2 p-3 rounded-xl border-2 transition-all duration-200 select-none",
-                      isDragging && "opacity-40 scale-95",
-                      isDragOver && !isDragging && "border-primary bg-primary/5 scale-[1.02]",
+                      "group relative flex select-none flex-col items-center gap-2 rounded-[10px] border bg-[var(--paper)] p-2.5 transition-all duration-200",
+                      !result && "cursor-grab active:cursor-grabbing",
+                      isDragging && "scale-95 opacity-40",
+                      isDragOver && !isDragging && "scale-[1.02] border-[var(--ink)]",
                       isRemoved
                         ? "border-destructive/40 bg-destructive/5"
                         : !isDragOver && !isDragging
-                          ? "border-border bg-card hover:border-muted-foreground/30"
-                          : "",
-                      "cursor-grab active:cursor-grabbing"
+                          ? "border-[var(--line)] hover:border-[var(--ink-soft)]"
+                          : ""
                     )}
                   >
-                    {/* Drag handle */}
-                    <div className="absolute top-2 left-2 w-6 h-6 rounded-full bg-card/90 border border-border flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-sm z-10">
-                      <GripVertical className="w-3 h-3 text-muted-foreground" />
+                    {!result && (
+                      <>
+                        <span className="absolute top-2 left-2 z-10 grid size-6 place-items-center rounded-full border border-[var(--line)] bg-[var(--paper-card)] opacity-0 transition-opacity group-hover:opacity-100">
+                          <GripVertical className="size-3 text-[var(--ink-soft)]" />
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleRemovePage(pageIdx);
+                          }}
+                          aria-label={isRemoved ? `Restore page ${pageIdx + 1}` : `Remove page ${pageIdx + 1}`}
+                          className={cn(
+                            "absolute top-2 right-2 z-10 grid size-6 place-items-center rounded-full transition-all",
+                            isRemoved
+                              ? "bg-destructive text-white opacity-100"
+                              : "border border-[var(--line)] bg-[var(--paper-card)] opacity-0 group-hover:opacity-100 hover:border-destructive/40 hover:text-destructive max-lg:opacity-100"
+                          )}
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </>
+                    )}
+
+                    <div className="relative flex aspect-[1/1.414] w-full items-center justify-center overflow-hidden rounded-[6px]">
+                      <PdfPagePreview file={file} pageNumber={pageIdx + 1} width={140} />
+                      {isRemoved && <div className="absolute inset-0 rounded-[6px] bg-destructive/20" />}
                     </div>
 
-                    {/* Remove button */}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleRemovePage(pageIdx);
-                      }}
+                    <span
                       className={cn(
-                        "absolute top-2 right-2 w-6 h-6 rounded-full flex items-center justify-center transition-all shadow-sm z-10",
-                        isRemoved
-                          ? "bg-destructive text-destructive-foreground opacity-100"
-                          : "bg-card/90 border border-border opacity-0 group-hover:opacity-100 hover:bg-destructive/10 hover:border-destructive/30"
+                        "font-mono text-[11.5px]",
+                        isRemoved ? "text-destructive line-through" : "text-[var(--ink-soft)]"
                       )}
                     >
-                      <X className="w-3 h-3" />
-                    </button>
+                      {pageIdx + 1}
+                      {orderIndex !== pageIdx && !isRemoved && <span className="text-[var(--ink)]"> → {orderIndex + 1}</span>}
+                    </span>
 
-                    {/* Thumbnail */}
-                    <div className="relative overflow-hidden rounded-lg flex items-center justify-center w-full aspect-[1/1.414]">
-                      <PdfPagePreview file={file} pageNumber={pageIdx + 1} width={140} />
-
-                      {/* Red overlay for removed pages */}
-                      {isRemoved && (
-                        <div className="absolute inset-0 bg-destructive/20 rounded-lg flex items-center justify-center">
-                          <div className="bg-destructive/90 text-destructive-foreground text-xs font-semibold px-2.5 py-1 rounded-full">
-                            Removed
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Page number */}
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={cn(
-                          "text-xs font-medium",
-                          isRemoved
-                            ? "text-destructive line-through"
-                            : "text-muted-foreground"
-                        )}
-                      >
-                        Page {pageIdx + 1}
-                      </span>
-                      {orderIndex !== pageIdx && !isRemoved && (
-                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-primary/10 text-primary">
-                          #{orderIndex + 1}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Drop indicator line */}
                     {isDragOver && !isDragging && (
-                      <div className="absolute -left-[3px] top-2 bottom-2 w-[3px] rounded-full bg-primary" />
+                      <div className="absolute top-2 bottom-2 -left-[3px] w-[3px] rounded-full bg-[var(--ink)]" />
                     )}
                   </div>
                 );
               })}
             </div>
-
-            {/* Apply button */}
-            <div className="flex justify-center pt-2">
-              <Button
-                size="lg"
-                onClick={handleApply}
-                disabled={isProcessing || !canApply}
-                className="min-w-[200px]"
-              >
-                {isProcessing ? (
+          }
+          panel={
+            <>
+              <PanelGroup label="File">{dropZone}</PanelGroup>
+              <PanelGroup label="Pages">
+                <p className="text-[13px] text-[var(--ink)]">
+                  {result ? activePages.length : pageCount} {(result ? activePages.length : pageCount) === 1 ? "page" : "pages"}
+                  {!result && removedPages.size > 0 && (
+                    <span className="text-destructive"> · {removedPages.size} to remove</span>
+                  )}
+                </p>
+                {!result && <p className="text-[13px] text-[var(--ink-soft)]">Drag to reorder. × removes a page.</p>}
+              </PanelGroup>
+              <ToolActions
+                label={
                   <>
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    Applying Changes...
+                    <ArrowDownUp className="mr-2 size-4" />
+                    Apply changes
                   </>
-                ) : (
-                  <>
-                    <ArrowDownUp className="w-4 h-4 mr-2" />
-                    Apply Changes
-                  </>
-                )}
-              </Button>
-            </div>
-
-            {/* Hint when no changes */}
-            {!hasChanges && (
-              <p className="text-center text-xs text-muted-foreground">
-                Drag pages to reorder or click the &times; button to remove pages, then apply your changes.
-              </p>
-            )}
-          </div>
-        )}
-
-        {/* Result */}
-        {result && (
-          <div className="text-center space-y-4">
-            <div className="p-6 bg-card border border-border rounded-xl">
-              <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-3">
-                <ArrowDownUp className="w-6 h-6 text-primary" />
-              </div>
-              <h3 className="text-lg font-semibold text-foreground mb-1">
-                PDF Organized
-              </h3>
-              <p className="text-sm text-muted-foreground mb-4">
-                Your PDF has been reorganized with {activePages.length}{" "}
-                {activePages.length === 1 ? "page" : "pages"}.
-              </p>
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                <Button onClick={download} size="lg">
-                  <Download className="w-4 h-4 mr-2" />
-                  Download Organized PDF
-                </Button>
-                <Button variant="outline" size="lg" onClick={reset}>
-                  Organize Another
-                </Button>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
+                }
+                busyLabel="Applying..."
+                onRun={handleApply}
+                disabled={!canApply}
+                busy={isProcessing}
+                error={error}
+                done={!!result}
+                onDownload={download}
+                result={result}
+                resultName={resultFilename}
+                onReset={reset}
+              />
+            </>
+          }
+        />
+      )}
     </ToolPageLayout>
   );
 }

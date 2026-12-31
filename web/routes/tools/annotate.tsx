@@ -1,15 +1,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Check,
-  Download,
-  Hand,
-  Highlighter,
-  Loader2,
-  MessageSquarePlus,
-  RotateCcw,
-  Trash2,
-} from "lucide-react";
+import { Highlighter, MessageSquarePlus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/shared/utils";
 import { usePdfTool } from "@/hooks/usePdfTool";
@@ -17,6 +8,7 @@ import { PDF_TOOLS } from "@/components/pdf-tools/tool-config";
 import ToolPageLayout from "@/components/pdf-tools/ToolPageLayout";
 import FileDropZone from "@/components/pdf-tools/FileDropZone";
 import PdfPagePreview from "@/components/pdf-tools/PdfPagePreview";
+import { PanelGroup, Segmented, ToolActions, ToolWorkspace, field, stage } from "@/components/pdf-tools/ToolWorkspace";
 import { nextMeta } from "@/web/compat/meta";
 
 const tool = PDF_TOOLS.find((t) => t.slug === "annotate")!;
@@ -436,29 +428,24 @@ function AnnotationPlacement({
   return (
     <div className="space-y-3">
       {renderError && (
-        <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-sm">
+        <p role="alert" className="rounded-[6px] border border-destructive/25 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
           {renderError}
-        </div>
+        </p>
       )}
 
-      <div className="overflow-auto rounded-lg border border-border bg-muted/30 p-4 flex justify-center">
-        <div className="relative inline-block">
-          <canvas
-            ref={pageCanvasRef}
-            className="rounded-lg shadow-sm block max-w-full h-auto"
-            style={{ maxWidth: PREVIEW_CANVAS_WIDTH }}
-          />
+      <div className={stage}>
+        <div className="relative w-full min-w-0" style={{ maxWidth: PREVIEW_CANVAS_WIDTH }}>
+          <canvas ref={pageCanvasRef} className="block h-auto w-full rounded-[4px] shadow-sm" />
           <canvas
             ref={overlayRef}
             className={cn(
-              "absolute inset-0 rounded-lg max-w-full h-auto touch-none",
+              "absolute inset-0 size-full touch-none rounded-[4px]",
               draggingAnnotationId
                 ? "cursor-grabbing"
                 : mode === "highlight"
                   ? "cursor-crosshair"
                   : "cursor-cell"
             )}
-            style={{ maxWidth: PREVIEW_CANVAS_WIDTH }}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
@@ -466,12 +453,6 @@ function AnnotationPlacement({
           />
         </div>
       </div>
-
-      <p className="text-xs text-muted-foreground">
-        {mode === "highlight"
-          ? "Drag to draw highlights. Click existing annotations to move them."
-          : "Click to place text. Click existing annotations to move them."}
-      </p>
     </div>
   );
 }
@@ -516,10 +497,15 @@ export default function AnnotatePdfPage() {
     let cancelled = false;
 
     async function loadPageCount() {
-      const { PDFDocument } = await import("pdf-lib");
-      const pdf = await PDFDocument.load(await file.arrayBuffer(), {
-        ignoreEncryption: true,
-      });
+      const { loadPdf, ENCRYPTED_PDF_MESSAGE } = await import("@/lib/shared/load-pdf");
+      let pdf;
+      try {
+        pdf = await loadPdf(file);
+      } catch (err) {
+        if (!(err instanceof Error && err.message === ENCRYPTED_PDF_MESSAGE)) throw err;
+        if (!cancelled) setError(err.message);
+        return;
+      }
       const count = pdf.getPageCount();
 
       if (cancelled) return;
@@ -604,10 +590,9 @@ export default function AnnotatePdfPage() {
     setError(null);
 
     try {
-      const { PDFDocument, rgb, StandardFonts } = await import("pdf-lib");
-      const pdf = await PDFDocument.load(await file.arrayBuffer(), {
-        ignoreEncryption: true,
-      });
+      const { rgb, StandardFonts } = await import("pdf-lib");
+      const { loadPdf } = await import("@/lib/shared/load-pdf");
+      const pdf = await loadPdf(file);
       const font = await pdf.embedFont(StandardFonts.Helvetica);
 
       for (let pageIdx = 0; pageIdx < pdf.getPageCount(); pageIdx += 1) {
@@ -646,7 +631,14 @@ export default function AnnotatePdfPage() {
       const baseName = file.name.replace(/\.[^.]+$/, "");
       setResult(new Blob([out as BlobPart], { type: "application/pdf" }), `${baseName}-annotated.pdf`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to annotate PDF.");
+      // The built-in Helvetica font only covers WinAnsi (Latin) characters.
+      setError(
+        err instanceof Error && err.message.includes("cannot encode")
+          ? "Text notes support Latin characters only. Remove other characters and try again."
+          : err instanceof Error
+            ? err.message
+            : "Failed to annotate PDF."
+      );
     } finally {
       setIsProcessing(false);
     }
@@ -654,138 +646,52 @@ export default function AnnotatePdfPage() {
 
   const selectedAnnotation = currentAnnotations.find((annotation) => annotation.id === selectedAnnotationId) ?? null;
 
+  const annotatedFile = useMemo(
+    () => (result ? new File([result], resultFilename, { type: "application/pdf" }) : null),
+    [result, resultFilename]
+  );
+
+  const resetAll = () => {
+    reset();
+    setPageCount(0);
+    setSelectedPage(1);
+    setSelectedAnnotationId(null);
+    setAnnotationsByPage({});
+  };
+
+  const colorInput = "h-10 w-full cursor-pointer rounded-[6px] border border-[var(--line)] bg-[var(--paper)] p-1";
+
+  const dropZone = (
+    <FileDropZone
+      accept=".pdf"
+      multiple={false}
+      files={files}
+      onFiles={addFiles}
+      onRemove={() => removeFile(0)}
+      label="Drop your PDF here or click to browse"
+    />
+  );
+
   return (
     <ToolPageLayout tool={tool}>
-      <div className="space-y-6">
-        {!result && (
-          <FileDropZone
-            accept=".pdf"
-            multiple={false}
-            files={files}
-            onFiles={addFiles}
-            onRemove={() => removeFile(0)}
-            label="Drop your PDF here or click to browse"
-            sublabel="Single PDF up to 100MB"
-          />
-        )}
-
-        {file && pageCount > 0 && !result && (
-          <>
-            <div className="bg-card border border-border rounded-xl p-6 space-y-5">
-              <div className="flex items-center gap-3">
-                <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center">
-                  1
-                </span>
-                <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider">
-                  Configure Annotation
-                </h3>
-                <span className="ml-auto text-xs text-muted-foreground">
-                  {pageCount} pages • {totalAnnotations} annotation{totalAnnotations === 1 ? "" : "s"}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => setMode("highlight")}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-full border transition-colors",
-                    mode === "highlight"
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "border-border text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <Highlighter className="w-3.5 h-3.5" />
-                  Highlight
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMode("text")}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-full border transition-colors",
-                    mode === "text"
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "border-border text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <MessageSquarePlus className="w-3.5 h-3.5" />
-                  Text
-                </button>
-                <span className="inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-full border border-border text-muted-foreground">
-                  <Hand className="w-3.5 h-3.5" />
-                  Drag to reposition
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="text-xs text-muted-foreground">Highlight color</label>
-                  <input
-                    type="color"
-                    value={highlightColor}
-                    onChange={(e) => setHighlightColor(e.target.value)}
-                    className="h-10 w-full rounded border border-border bg-background"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs text-muted-foreground">Text color</label>
-                  <input
-                    type="color"
-                    value={textColor}
-                    onChange={(e) => setTextColor(e.target.value)}
-                    className="h-10 w-full rounded border border-border bg-background"
-                  />
-                </div>
-              </div>
-
-              {mode === "text" && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <label className="text-xs text-muted-foreground">Text content</label>
-                    <input
-                      type="text"
-                      value={textDraft}
-                      onChange={(e) => setTextDraft(e.target.value)}
-                      className="w-full h-10 px-3 rounded border border-border bg-background text-sm"
-                      placeholder="Type annotation text"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs text-muted-foreground">Text size</label>
-                    <input
-                      type="number"
-                      value={textFontSize}
-                      onChange={(e) => {
-                        const value = Number(e.target.value);
-                        setTextFontSize(clamp(Number.isFinite(value) ? value : 18, 10, 48));
-                      }}
-                      min={10}
-                      max={48}
-                      className="w-full h-10 px-3 rounded border border-border bg-background text-sm"
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="bg-card border border-border rounded-xl p-6 space-y-5">
-              <div className="flex items-center gap-3">
-                <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center">
-                  2
-                </span>
-                <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider">
-                  Place And Refine
-                </h3>
-              </div>
-
+      {!file || pageCount === 0 ? (
+        <>
+          {error && (
+            <p role="alert" className="mb-4 rounded-[6px] border border-destructive/25 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
+              {error}
+            </p>
+          )}
+          {dropZone}
+        </>
+      ) : (
+        <ToolWorkspace
+          stage={
+            <>
               {pageCount > 1 && (
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-foreground">
-                    Select Page ({selectedPage} of {pageCount})
-                  </label>
-                  <div className="flex gap-3 overflow-x-auto pb-2">
-                    {Array.from({ length: pageCount }, (_, i) => i + 1).map((pageNo) => (
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {Array.from({ length: pageCount }, (_, i) => i + 1).map((pageNo) => {
+                    const count = annotationsByPage[pageNo]?.length ?? 0;
+                    return (
                       <button
                         key={pageNo}
                         type="button"
@@ -793,135 +699,157 @@ export default function AnnotatePdfPage() {
                           setSelectedPage(pageNo);
                           setSelectedAnnotationId(null);
                         }}
+                        aria-label={`Page ${pageNo}`}
+                        aria-current={pageNo === selectedPage}
                         className={cn(
-                          "shrink-0 rounded-lg border-2 transition-all overflow-hidden",
-                          pageNo === selectedPage
-                            ? "border-primary ring-2 ring-primary"
-                            : "border-border hover:border-primary/40"
+                          "relative shrink-0 border p-1 transition-colors",
+                          pageNo === selectedPage ? "border-[var(--ink)]" : "border-[var(--line)] hover:border-[var(--ink-soft)]"
                         )}
                       >
-                        <PdfPagePreview file={file} pageNumber={pageNo} width={100} />
-                        <p className="text-xs text-center py-1 text-muted-foreground">
-                          {pageNo}
-                          {(annotationsByPage[pageNo]?.length ?? 0) > 0 && ` • ${annotationsByPage[pageNo]!.length}`}
-                        </p>
+                        <PdfPagePreview file={annotatedFile ?? file} pageNumber={pageNo} width={56} />
+                        <span className="mt-1 block font-mono text-[10.5px] text-[var(--ink-soft)]">{pageNo}</span>
+                        {count > 0 && (
+                          <span className="absolute -top-1.5 -right-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-[var(--ink)] px-1 text-[10px] font-semibold text-[var(--paper)]">
+                            {count}
+                          </span>
+                        )}
                       </button>
-                    ))}
-                  </div>
+                    );
+                  })}
                 </div>
               )}
-
-              <AnnotationPlacement
-                file={file}
-                pageNumber={selectedPage}
-                mode={mode}
-                textDraft={textDraft}
-                textFontSize={textFontSize}
-                highlightColor={highlightColor}
-                textColor={textColor}
-                annotations={currentAnnotations}
-                selectedAnnotationId={selectedAnnotationId}
-                onAdd={addAnnotation}
-                onUpdate={updateAnnotation}
-                onSelect={setSelectedAnnotationId}
-              />
-
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={removeSelectedAnnotation}
-                  disabled={!selectedAnnotation}
-                >
-                  <Trash2 className="w-4 h-4 mr-2" />
-                  Remove Selected
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={clearCurrentPage}
-                  disabled={currentAnnotations.length === 0}
-                >
-                  Clear Page {selectedPage}
-                </Button>
-                {selectedAnnotation && (
-                  <span className="text-xs text-muted-foreground">
-                    Selected: {selectedAnnotation.type === "highlight" ? "Highlight" : "Text"}
-                  </span>
-                )}
-              </div>
-            </div>
-          </>
-        )}
-
-        {error && (
-          <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-sm">
-            {error}
-          </div>
-        )}
-
-        {file && !result && (
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              onClick={handleApply}
-              disabled={isProcessing || totalAnnotations === 0}
-              size="lg"
-            >
-              {isProcessing ? (
-                <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Applying Annotations...
-                </>
+              {annotatedFile ? (
+                <div className={stage}>
+                  <PdfPagePreview
+                    file={annotatedFile}
+                    pageNumber={selectedPage}
+                    width={PREVIEW_CANVAS_WIDTH}
+                    className="max-w-full [&_canvas]:h-auto [&_canvas]:max-w-full"
+                  />
+                </div>
               ) : (
-                "Apply Annotations"
+                <AnnotationPlacement
+                  file={file}
+                  pageNumber={selectedPage}
+                  mode={mode}
+                  textDraft={textDraft}
+                  textFontSize={textFontSize}
+                  highlightColor={highlightColor}
+                  textColor={textColor}
+                  annotations={currentAnnotations}
+                  selectedAnnotationId={selectedAnnotationId}
+                  onAdd={addAnnotation}
+                  onUpdate={updateAnnotation}
+                  onSelect={setSelectedAnnotationId}
+                />
               )}
-            </Button>
-            <Button
-              onClick={() => {
-                reset();
-                setPageCount(0);
-                setSelectedPage(1);
-                setSelectedAnnotationId(null);
-                setAnnotationsByPage({});
-              }}
-              variant="ghost"
-              size="lg"
-            >
-              <RotateCcw className="w-4 h-4 mr-2" />
-              Reset
-            </Button>
-          </div>
-        )}
-
-        {result && (
-          <div className="space-y-4">
-            <div className="p-3 bg-success/10 border border-success/20 rounded-lg text-success dark:text-success text-sm flex items-center gap-2">
-              <Check className="w-4 h-4 shrink-0" />
-              Annotations applied successfully. Download your new PDF.
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <Button onClick={download} size="lg">
-                <Download className="w-4 h-4 mr-2" />
-                Download {resultFilename}
-              </Button>
-              <Button
-                onClick={() => {
-                  reset();
-                  setPageCount(0);
-                  setSelectedPage(1);
-                  setSelectedAnnotationId(null);
-                  setAnnotationsByPage({});
-                }}
-                variant="ghost"
-                size="lg"
-              >
-                <RotateCcw className="w-4 h-4 mr-2" />
-                Annotate Another
-              </Button>
-            </div>
-          </div>
-        )}
-      </div>
+            </>
+          }
+          panel={
+            <>
+              <PanelGroup label="File">{dropZone}</PanelGroup>
+              {!result && (
+                <>
+                  <PanelGroup label="Tool">
+                    <Segmented
+                      label="Annotation type"
+                      value={mode}
+                      onChange={setMode}
+                      options={[
+                        {
+                          value: "highlight",
+                          label: (
+                            <>
+                              <Highlighter className="size-3.5" />
+                              Highlight
+                            </>
+                          ),
+                        },
+                        {
+                          value: "text",
+                          label: (
+                            <>
+                              <MessageSquarePlus className="size-3.5" />
+                              Text
+                            </>
+                          ),
+                        },
+                      ]}
+                    />
+                    {mode === "highlight" ? (
+                      <label className="block space-y-1 text-[12px] text-[var(--ink-soft)]">
+                        Color
+                        <input type="color" value={highlightColor} onChange={(e) => setHighlightColor(e.target.value)} className={colorInput} />
+                      </label>
+                    ) : (
+                      <>
+                        <label className="block space-y-1 text-[12px] text-[var(--ink-soft)]">
+                          Text
+                          <input type="text" value={textDraft} onChange={(e) => setTextDraft(e.target.value)} className={field} />
+                        </label>
+                        <div className="grid grid-cols-2 gap-2">
+                          <label className="block space-y-1 text-[12px] text-[var(--ink-soft)]">
+                            Size
+                            <input
+                              type="number"
+                              value={textFontSize}
+                              onChange={(e) => {
+                                const value = Number(e.target.value);
+                                setTextFontSize(clamp(Number.isFinite(value) ? value : 18, 10, 48));
+                              }}
+                              min={10}
+                              max={48}
+                              className={field}
+                            />
+                          </label>
+                          <label className="block space-y-1 text-[12px] text-[var(--ink-soft)]">
+                            Color
+                            <input type="color" value={textColor} onChange={(e) => setTextColor(e.target.value)} className={colorInput} />
+                          </label>
+                        </div>
+                      </>
+                    )}
+                    <p className="text-[12px] text-[var(--ink-soft)]">
+                      {mode === "highlight" ? "Drag on the page to highlight." : "Click the page to add text."} Drag an
+                      annotation to move it.
+                    </p>
+                  </PanelGroup>
+                  <PanelGroup
+                    label="Annotations"
+                    aside={
+                      <span className="font-mono text-[12px] text-[var(--ink)]">{totalAnnotations}</span>
+                    }
+                  >
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button variant="outline" size="sm" onClick={removeSelectedAnnotation} disabled={!selectedAnnotation}>
+                        <Trash2 className="mr-1.5 size-3.5" />
+                        Remove
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={clearCurrentPage} disabled={currentAnnotations.length === 0}>
+                        Clear page
+                      </Button>
+                    </div>
+                  </PanelGroup>
+                </>
+              )}
+              <ToolActions
+                label="Save annotations"
+                busyLabel="Saving..."
+                onRun={handleApply}
+                disabled={totalAnnotations === 0}
+                busy={isProcessing}
+                error={error}
+                done={!!result}
+                onDownload={download}
+                result={result}
+                resultName={resultFilename}
+                onReset={resetAll}
+                filename={resultFilename}
+              />
+            </>
+          }
+        />
+      )}
     </ToolPageLayout>
   );
 }

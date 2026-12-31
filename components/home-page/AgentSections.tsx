@@ -97,31 +97,28 @@ function HandOffFragment() {
   );
 }
 
-type Item = { id: string; tone: BrushTone; title: string; body: ReactNode; endpoint: string; fragment: ReactNode };
+type Item = { id: string; tone: BrushTone; title: string; body: ReactNode; fragment: ReactNode };
 
 const ITEMS: Item[] = [
   {
     id: "save",
     tone: "lilac",
     title: "Files that outlive the session",
-    body: "Reports, notes, CSVs and code your agent writes are stored as ordinary files. It can list, read and delete them later through the same API.",
-    endpoint: "POST /files/upload",
+    body: "Reports, notes, CSVs and code your agent writes stay as ordinary files it can list, read and delete later.",
     fragment: <SaveFragment />,
   },
   {
     id: "recall",
     tone: "stone",
     title: "Recall by meaning",
-    body: "Text files are split into chunks and indexed as they arrive. Ask in plain words and get back the passage, its file and a score. Included from Starter.",
-    endpoint: "POST /memory/search",
+    body: "From Starter, text files are indexed as they arrive, so your agent can ask in plain words and get back the passage and its file.",
     fragment: <RecallFragment />,
   },
   {
     id: "handoff",
     tone: "night",
     title: "Results where people look",
-    body: "Turn any file into a share link, or set a key to write straight into a folder of your drive so the work lands next to everything else.",
-    endpoint: "POST /files/share",
+    body: "Share any file by link, or point a key at a folder of your drive so the work lands next to everything else.",
     fragment: <HandOffFragment />,
   },
 ];
@@ -132,20 +129,25 @@ export function AgentFeatures() {
     <section id="features" aria-labelledby="features-heading" className={cn(container, "scroll-mt-20 pt-16 md:pt-24")}>
       <SectionHead id="features-heading" label="AgentBucket" title="Work that survives the session">
         <p>
-          Every new session starts with an empty context. Anything your agent put in AgentBucket is still there, and the
-          text inside it can be searched by what it means.
+          Every new session starts with an empty context. AgentBucket keeps what your agent writes, so the next session
+          picks up where the last one left off.
         </p>
-        <Link href="/agentbucket" className={cn(pageLink, "mt-5")}>
-          How AgentBucket works
-          <ArrowRightIcon aria-hidden className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-        </Link>
+        <div className="mt-5 flex flex-wrap gap-x-6 gap-y-2">
+          <Link href="/agentbucket" className={pageLink}>
+            How AgentBucket works
+            <ArrowRightIcon aria-hidden className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+          </Link>
+          <Link href="/docs#agent-bucket" className={pageLink}>
+            API reference
+            <ArrowRightIcon aria-hidden className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+          </Link>
+        </div>
       </SectionHead>
 
       <ul className="mt-12 grid gap-5 md:mt-16 lg:grid-cols-3">
         {ITEMS.map((item) => (
           <li key={item.id} className="flex min-w-0 flex-col">
             <BrushPanel
-              id={`agent-${item.id}`}
               tone={resolvedTheme === "dark" && item.tone !== "night" ? "night" : item.tone}
               className="reveal rounded-[12px] p-5 sm:p-7"
             >
@@ -156,13 +158,6 @@ export function AgentFeatures() {
             <div className="flex flex-1 flex-col px-1 pt-6">
               <h3 className="display text-[26px] leading-tight tracking-[-0.03em]">{item.title}</h3>
               <p className="mt-2 max-w-md text-[15px] leading-relaxed text-[var(--ink-soft)]">{item.body}</p>
-              <div className="mt-auto flex items-center justify-between gap-4 pt-5">
-                <code className="truncate font-mono text-[12px] text-[var(--ink-soft)]">{item.endpoint}</code>
-                <Link href="/docs#agent-bucket" className={cn(pageLink, "shrink-0")}>
-                  API reference
-                  <ArrowRightIcon aria-hidden className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-                </Link>
-              </div>
             </div>
           </li>
         ))}
@@ -243,15 +238,13 @@ export function McpSection() {
     <section aria-labelledby="mcp-heading" className={cn(container, "pt-24 md:pt-32")}>
       <SectionHead id="mcp-heading" label="MCP" title="Connect the agent you already use">
         <p>
-          Add <code>https://mcp.bucket0.com/mcp</code> as a custom connector in Claude, ChatGPT or Cursor and sign in
-          with your Bucket0 account. There&apos;s no key to copy. Writing your own agent? Create a key in the dashboard
-          and call the REST API.
+          Add AgentBucket to Claude, ChatGPT or Cursor in one click. Sign in with your Bucket0 account, and your agent
+          can save files and find them again right from the chat.
         </p>
       </SectionHead>
       <BrushPanel
-        id="mcp"
         tone={resolvedTheme === "dark" ? "night" : "stone"}
-        className="reveal mt-12 rounded-[14px] md:mt-16 max-md:!bg-transparent max-md:after:!hidden max-md:[&>svg]:hidden"
+        className="reveal mt-12 rounded-[14px] md:mt-16 max-md:!bg-transparent max-md:[&>picture]:hidden"
       >
         <div aria-hidden inert className="grid items-center gap-6 md:grid-cols-2 md:p-10 lg:gap-10 lg:p-16">
           <div className="flex justify-center md:justify-end">

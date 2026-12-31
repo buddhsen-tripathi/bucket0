@@ -35,18 +35,22 @@ export default function PdfPagePreview({
       const scale = width / viewport.width;
       const scaledViewport = page.getViewport({ scale });
 
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-
-      canvas.width = scaledViewport.width;
-      canvas.height = scaledViewport.height;
-
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
+      // Render off screen, then copy in one step, so a re-render (a live preview) doesn't flash blank.
+      const offscreen = document.createElement("canvas");
+      offscreen.width = scaledViewport.width;
+      offscreen.height = scaledViewport.height;
+      const offscreenCtx = offscreen.getContext("2d");
+      if (!offscreenCtx) return;
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await page.render({ canvasContext: ctx, viewport: scaledViewport } as any).promise;
-      if (!cancelled) setLoading(false);
+      await page.render({ canvasContext: offscreenCtx, viewport: scaledViewport } as any).promise;
+
+      const canvas = canvasRef.current;
+      if (cancelled || !canvas) return;
+      canvas.width = offscreen.width;
+      canvas.height = offscreen.height;
+      canvas.getContext("2d")?.drawImage(offscreen, 0, 0);
+      setLoading(false);
     }
 
     render().catch(() => {

@@ -1,17 +1,10 @@
 
 import { useState, useCallback, useMemo } from "react";
-import {
-  Loader2,
-  Download,
-  RotateCcw,
-  RotateCw,
-  FlipHorizontal,
-  FlipVertical,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { RotateCcw, RotateCw, FlipHorizontal, FlipVertical } from "lucide-react";
 import { cn } from "@/lib/shared/utils";
 import ToolPageLayout from "@/components/pdf-tools/ToolPageLayout";
 import FileDropZone from "@/components/pdf-tools/FileDropZone";
+import { PanelGroup, ToolActions, ToolWorkspace, stage } from "@/components/pdf-tools/ToolWorkspace";
 import { IMAGE_TOOLS } from "@/components/pdf-tools/tool-config";
 import { useImageTool } from "@/hooks/useImageTool";
 import { getOutputFormat } from "@/lib/shared/image-format-utils";
@@ -35,6 +28,7 @@ export default function RotateImagePage() {
     setResult,
     download,
     reset,
+    resultFilename,
   } = useImageTool();
 
   const [rotation, setRotation] = useState<Rotation>(0);
@@ -43,11 +37,13 @@ export default function RotateImagePage() {
 
   const rotateLeft = useCallback(() => {
     setRotation((r) => (((r - 90 + 360) % 360) as Rotation));
-  }, []);
+    setResult(null);
+  }, [setResult]);
 
   const rotateRight = useCallback(() => {
     setRotation((r) => (((r + 90) % 360) as Rotation));
-  }, []);
+    setResult(null);
+  }, [setResult]);
 
   const previewTransform = useMemo(() => {
     const transforms: string[] = [];
@@ -119,150 +115,120 @@ export default function RotateImagePage() {
     setFlipV(false);
   }, [reset]);
 
+  const dropZone = (
+    <FileDropZone
+      accept="image/*"
+      files={file ? [file] : []}
+      onFiles={(files) => setFile(files[0] || null)}
+      onRemove={() => resetAll()}
+      label="Drop your image here or click to browse"
+      sublabel="Any image format up to 100MB"
+    />
+  );
+
+  const toggle = (on: boolean) =>
+    cn(
+      "flex items-center justify-center gap-1.5 border px-3 py-2 text-[13px] font-medium transition-colors disabled:opacity-50",
+      on
+        ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--paper)]"
+        : "border-[var(--line)] text-[var(--ink-soft)] hover:border-[var(--ink)] hover:text-[var(--ink)]"
+    );
+
   return (
     <ToolPageLayout tool={tool}>
-      <div className="space-y-6">
-        <FileDropZone
-          accept="image/*"
-          files={file ? [file] : []}
-          onFiles={(files) => setFile(files[0] || null)}
-          onRemove={() => resetAll()}
-          label="Drop your image here or click to browse"
-          sublabel="Any image format up to 100MB"
-        />
-
-        {file && imageUrl && imageEl && (
-          <>
-            {/* Preview with transforms */}
-            <div className="bg-card border border-border rounded-xl p-4">
-              <h3 className="text-sm font-medium text-foreground mb-3">Preview</h3>
-              <div className="flex justify-center overflow-hidden">
-                <img
-                  src={imageUrl}
-                  alt="Preview"
-                  className="max-h-72 object-contain rounded-lg transition-transform duration-300"
-                  style={{ transform: previewTransform }}
-                />
-              </div>
+      {!(file && imageUrl && imageEl) ? (
+        dropZone
+      ) : (
+        <ToolWorkspace
+          stage={
+            <div className={cn(stage, "min-h-[440px] overflow-hidden")}>
+              <img
+                src={imageUrl}
+                alt="Preview"
+                className={cn(
+                  "max-w-full rounded-[4px] object-contain transition-transform duration-300",
+                  // Turned sideways, the image's width becomes its height, so cap both.
+                  rotation % 180 === 0 ? "max-h-[400px]" : "max-h-[380px] sm:max-w-[380px] max-sm:max-w-[min(100%,380px)]"
+                )}
+                style={{ transform: previewTransform }}
+              />
             </div>
-
-            {/* Controls */}
-            <div className="bg-card border border-border rounded-xl p-4 space-y-4">
-              <h3 className="text-sm font-medium text-foreground">Transform</h3>
-
-              {/* Rotation */}
-              <div className="space-y-2">
-                <p className="text-xs text-muted-foreground">Rotation: {rotation}°</p>
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={rotateLeft}
-                    disabled={isProcessing}
-                  >
-                    <RotateCcw className="w-4 h-4 mr-1.5" />
-                    90° Left
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={rotateRight}
-                    disabled={isProcessing}
-                  >
-                    <RotateCw className="w-4 h-4 mr-1.5" />
-                    90° Right
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setRotation(180)}
-                    disabled={isProcessing}
-                  >
-                    180°
-                  </Button>
-                </div>
-              </div>
-
-              {/* Flip */}
-              <div className="space-y-2">
-                <p className="text-xs text-muted-foreground">Flip</p>
-                <div className="flex gap-2">
+          }
+          panel={
+            <>
+              <PanelGroup label="File">{dropZone}</PanelGroup>
+              <PanelGroup
+                label="Rotate"
+                aside={<span className="font-mono text-[12px] text-[var(--ink)]">{rotation}°</span>}
+              >
+                <div className="grid grid-cols-3 gap-2">
+                  <button type="button" onClick={rotateLeft} disabled={isProcessing} className={toggle(false)}>
+                    <RotateCcw className="size-4" />
+                    Left
+                  </button>
+                  <button type="button" onClick={rotateRight} disabled={isProcessing} className={toggle(false)}>
+                    <RotateCw className="size-4" />
+                    Right
+                  </button>
                   <button
                     type="button"
-                    onClick={() => setFlipH((v) => !v)}
+                    onClick={() => {
+                      setRotation(180);
+                      setResult(null);
+                    }}
                     disabled={isProcessing}
-                    className={cn(
-                      "flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border transition-colors",
-                      flipH
-                        ? "border-primary bg-primary/5 text-foreground"
-                        : "border-border text-muted-foreground hover:text-foreground hover:border-primary/50"
-                    )}
+                    className={toggle(rotation === 180)}
                   >
-                    <FlipHorizontal className="w-4 h-4" />
+                    180°
+                  </button>
+                </div>
+              </PanelGroup>
+              <PanelGroup label="Flip">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFlipH((v) => !v);
+                      setResult(null);
+                    }}
+                    disabled={isProcessing}
+                    aria-pressed={flipH}
+                    className={toggle(flipH)}
+                  >
+                    <FlipHorizontal className="size-4" />
                     Horizontal
                   </button>
                   <button
                     type="button"
-                    onClick={() => setFlipV((v) => !v)}
+                    onClick={() => {
+                      setFlipV((v) => !v);
+                      setResult(null);
+                    }}
                     disabled={isProcessing}
-                    className={cn(
-                      "flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border transition-colors",
-                      flipV
-                        ? "border-primary bg-primary/5 text-foreground"
-                        : "border-border text-muted-foreground hover:text-foreground hover:border-primary/50"
-                    )}
+                    aria-pressed={flipV}
+                    className={toggle(flipV)}
                   >
-                    <FlipVertical className="w-4 h-4" />
+                    <FlipVertical className="size-4" />
                     Vertical
                   </button>
                 </div>
-              </div>
-            </div>
-          </>
-        )}
-
-        {error && (
-          <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-sm">
-            {error}
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            onClick={handleApply}
-            disabled={isProcessing || !file}
-            size="lg"
-          >
-            {isProcessing ? (
-              <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                Applying...
-              </>
-            ) : (
-              "Apply"
-            )}
-          </Button>
-
-          {result && (
-            <>
-              <Button onClick={download} variant="outline" size="lg">
-                <Download className="w-4 h-4 mr-2" />
-                Download
-              </Button>
-              <Button onClick={resetAll} variant="ghost" size="lg">
-                <RotateCcw className="w-4 h-4 mr-2" />
-                Start Over
-              </Button>
+              </PanelGroup>
+              <ToolActions
+                label="Apply"
+                busyLabel="Applying..."
+                onRun={handleApply}
+                busy={isProcessing}
+                error={error}
+                done={!!result}
+                onDownload={download}
+                result={result}
+                resultName={resultFilename}
+                onReset={resetAll}
+              />
             </>
-          )}
-        </div>
-
-        {result && (
-          <div className="p-3 bg-success/10 border border-success/20 rounded-lg text-success dark:text-success text-sm">
-            Image transformed successfully. Click &quot;Download&quot; to save.
-          </div>
-        )}
-      </div>
+          }
+        />
+      )}
     </ToolPageLayout>
   );
 }

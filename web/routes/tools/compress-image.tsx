@@ -1,9 +1,9 @@
 
 import { useState, useCallback, useEffect } from "react";
-import { Loader2, Download, RotateCcw } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import ToolPageLayout from "@/components/pdf-tools/ToolPageLayout";
 import FileDropZone from "@/components/pdf-tools/FileDropZone";
+import { PanelGroup, Segmented, ToolActions, ToolWorkspace, stage } from "@/components/pdf-tools/ToolWorkspace";
+import { cn } from "@/lib/shared/utils";
 import { IMAGE_TOOLS } from "@/components/pdf-tools/tool-config";
 import { useImageTool } from "@/hooks/useImageTool";
 import { mayHaveTransparency } from "@/lib/shared/image-format-utils";
@@ -31,6 +31,7 @@ export default function CompressImagePage() {
     setResult,
     download,
     reset,
+    resultFilename,
   } = useImageTool();
 
   const [quality, setQuality] = useState(60);
@@ -51,6 +52,11 @@ export default function CompressImagePage() {
       canvas.width = imageEl.naturalWidth;
       canvas.height = imageEl.naturalHeight;
       const ctx = canvas.getContext("2d")!;
+      if (outputFormat === "jpeg") {
+        // JPEG has no transparency; fill white so transparent areas don't turn black.
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
       ctx.drawImage(imageEl, 0, 0);
 
       const mime = outputFormat === "webp" ? "image/webp" : "image/jpeg";
@@ -86,6 +92,11 @@ export default function CompressImagePage() {
       canvas.width = imageEl.naturalWidth;
       canvas.height = imageEl.naturalHeight;
       const ctx = canvas.getContext("2d")!;
+      if (outputFormat === "jpeg") {
+        // JPEG has no transparency; fill white so transparent areas don't turn black.
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
       ctx.drawImage(imageEl, 0, 0);
 
       const mime = outputFormat === "webp" ? "image/webp" : "image/jpeg";
@@ -118,166 +129,114 @@ export default function CompressImagePage() {
       ? Math.round((1 - estimatedSize / file.size) * 100)
       : null;
 
+  const dropZone = (
+    <FileDropZone
+      accept="image/*"
+      files={file ? [file] : []}
+      onFiles={(files) => setFile(files[0] || null)}
+      onRemove={() => reset()}
+      label="Drop your image here or click to browse"
+      sublabel="Any image format up to 100MB"
+    />
+  );
+
   return (
     <ToolPageLayout tool={tool}>
-      <div className="space-y-6">
-        <FileDropZone
-          accept="image/*"
-          files={file ? [file] : []}
-          onFiles={(files) => setFile(files[0] || null)}
-          onRemove={() => reset()}
-          label="Drop your image here or click to browse"
-          sublabel="Any image format up to 100MB"
-        />
-
-        {file && imageUrl && imageEl && (
-          <>
-            {/* Preview + info */}
-            <div className="bg-card border border-border rounded-xl p-4">
-              <h3 className="text-sm font-medium text-foreground mb-3">Preview</h3>
-              <div className="flex justify-center">
-                <img
-                  src={imageUrl}
-                  alt="Preview"
-                  className="max-h-64 rounded-lg object-contain"
-                />
-              </div>
-              <div className="flex justify-center gap-4 mt-2 text-xs text-muted-foreground">
-                <span>{imageEl.naturalWidth} x {imageEl.naturalHeight}px</span>
-                <span>Original: {formatFileSize(file.size)}</span>
-              </div>
+      {!(file && imageUrl && imageEl) ? (
+        dropZone
+      ) : (
+        <ToolWorkspace
+          stage={
+            <div className={cn(stage, "flex-col gap-3")}>
+              <img src={imageUrl} alt="Preview" className="max-h-[480px] max-w-full rounded-[4px] object-contain" />
+              <p className="font-mono text-[12px] text-[var(--ink-soft)]">
+                {imageEl.naturalWidth} × {imageEl.naturalHeight}px
+              </p>
             </div>
-
-            {/* Compression controls */}
-            <div className="bg-card border border-border rounded-xl p-4 space-y-4">
-              {/* Output format */}
-              <div className="space-y-2">
-                <h3 className="text-sm font-medium text-foreground">Output Format</h3>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setOutputFormat("jpeg")}
-                    className={`px-3 py-1.5 text-xs rounded-full border transition-colors ${
-                      outputFormat === "jpeg"
-                        ? "bg-primary text-primary-foreground border-primary"
-                        : "border-border text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    JPEG
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setOutputFormat("webp")}
-                    className={`px-3 py-1.5 text-xs rounded-full border transition-colors ${
-                      outputFormat === "webp"
-                        ? "bg-primary text-primary-foreground border-primary"
-                        : "border-border text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    WebP
-                  </button>
-                </div>
-                {file && mayHaveTransparency(file.name) && outputFormat === "jpeg" && (
-                  <p className="text-xs text-warning dark:text-warning">
-                    This image may have transparency. JPEG does not support transparency — transparent areas will appear black. Use WebP to preserve it.
+          }
+          panel={
+            <>
+              <PanelGroup label="File">{dropZone}</PanelGroup>
+              <PanelGroup label="Format">
+                <Segmented
+                  label="Output format"
+                  value={outputFormat}
+                  onChange={(f) => {
+                    setOutputFormat(f);
+                    setResult(null);
+                  }}
+                  options={[
+                    { value: "jpeg", label: "JPEG" },
+                    { value: "webp", label: "WebP" },
+                  ]}
+                />
+                {mayHaveTransparency(file.name) && outputFormat === "jpeg" && (
+                  <p className="text-[12.5px] text-warning">
+                    JPEG has no transparency, so transparent areas turn white. Use WebP to keep them.
                   </p>
                 )}
-              </div>
-
-              {/* Quality */}
-              <div className="space-y-3">
-                <div className="flex justify-between">
-                  <h3 className="text-sm font-medium text-foreground">Quality</h3>
-                  <span className="text-sm font-mono text-foreground">{quality}%</span>
-                </div>
+              </PanelGroup>
+              <PanelGroup
+                label="Quality"
+                aside={<span className="font-mono text-[12px] text-[var(--ink)]">{quality}%</span>}
+              >
                 <input
                   type="range"
                   min={10}
                   max={100}
                   step={10}
                   value={quality}
-                  onChange={(e) => setQuality(Number(e.target.value))}
-                  className="w-full accent-primary"
+                  onChange={(e) => {
+                    setQuality(Number(e.target.value));
+                    setResult(null);
+                  }}
+                  aria-label="Quality"
+                  className="w-full accent-[var(--ink)]"
                 />
-                <div className="flex justify-between text-xs text-muted-foreground px-0.5">
-                  {[10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map((q) => (
-                    <span key={q} className={quality === q ? "text-foreground font-medium" : ""}>{q}</span>
-                  ))}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Default is 60%. At 100% the image is re-encoded at maximum quality, which may produce a larger file than the original.
-                </p>
-              </div>
-
-              {/* Size estimate */}
-              {estimatedSize !== null && (
-                <div className="flex items-center justify-between p-3 bg-muted/40 rounded-lg">
-                  <div className="text-sm">
-                    <span className="text-muted-foreground">Estimated size: </span>
-                    <span className="font-medium text-foreground">
-                      {formatFileSize(estimatedSize)}
-                    </span>
+              </PanelGroup>
+              <PanelGroup label="Size">
+                <dl className="space-y-1.5 font-mono text-[12.5px]">
+                  <div className="flex justify-between">
+                    <dt className="text-[var(--ink-soft)]">Original</dt>
+                    <dd className="text-[var(--ink)]">{formatFileSize(file.size)}</dd>
                   </div>
-                  {savings !== null && (
-                    <span
-                      className={`text-sm font-medium ${
-                        savings > 0
-                          ? "text-success dark:text-success"
-                          : "text-warning dark:text-warning"
-                      }`}
-                    >
-                      {savings > 0 ? `${savings}% smaller` : `${Math.abs(savings)}% larger`}
-                    </span>
+                  {estimatedSize !== null && (
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-[var(--ink-soft)]">Estimated</dt>
+                      <dd className="text-[var(--ink)]">
+                        {formatFileSize(estimatedSize)}
+                        {savings !== null && (
+                          <span className={savings > 0 ? "ml-2 text-success" : "ml-2 text-warning"}>
+                            {savings > 0 ? `−${savings}%` : `+${Math.abs(savings)}%`}
+                          </span>
+                        )}
+                      </dd>
+                    </div>
                   )}
-                </div>
-              )}
-            </div>
-          </>
-        )}
-
-        {error && (
-          <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-sm">
-            {error}
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            onClick={handleCompress}
-            disabled={isProcessing || !file}
-            size="lg"
-          >
-            {isProcessing ? (
-              <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                Compressing...
-              </>
-            ) : (
-              "Compress"
-            )}
-          </Button>
-
-          {result && (
-            <>
-              <Button onClick={download} variant="outline" size="lg">
-                <Download className="w-4 h-4 mr-2" />
-                Download
-              </Button>
-              <Button onClick={reset} variant="ghost" size="lg">
-                <RotateCcw className="w-4 h-4 mr-2" />
-                Start Over
-              </Button>
+                  {result && (
+                    <div className="flex justify-between">
+                      <dt className="text-[var(--ink-soft)]">Result</dt>
+                      <dd className="text-[var(--ink)]">{formatFileSize(result.size)}</dd>
+                    </div>
+                  )}
+                </dl>
+              </PanelGroup>
+              <ToolActions
+                label="Compress"
+                busyLabel="Compressing..."
+                onRun={handleCompress}
+                busy={isProcessing}
+                error={error}
+                done={!!result}
+                onDownload={download}
+                result={result}
+                resultName={resultFilename}
+                onReset={reset}
+              />
             </>
-          )}
-        </div>
-
-        {result && (
-          <div className="p-3 bg-success/10 border border-success/20 rounded-lg text-success dark:text-success text-sm">
-            Image compressed successfully ({formatFileSize(result.size)}).
-            Click &quot;Download&quot; to save.
-          </div>
-        )}
-      </div>
+          }
+        />
+      )}
     </ToolPageLayout>
   );
 }

@@ -1,13 +1,13 @@
 
-import { useState, useCallback, useEffect, useRef } from "react";
-import { Loader2, Download, RotateCcw, EyeOff, X, Info } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
+import { EyeOff, X } from "lucide-react";
 import { cn } from "@/lib/shared/utils";
 import { usePdfTool } from "@/hooks/usePdfTool";
 import { PDF_TOOLS } from "@/components/pdf-tools/tool-config";
 import ToolPageLayout from "@/components/pdf-tools/ToolPageLayout";
 import FileDropZone from "@/components/pdf-tools/FileDropZone";
 import PdfPagePreview from "@/components/pdf-tools/PdfPagePreview";
+import { PanelGroup, ToolActions, ToolWorkspace, stage } from "@/components/pdf-tools/ToolWorkspace";
 import { nextMeta } from "@/web/compat/meta";
 
 const tool = PDF_TOOLS.find((t) => t.slug === "redact")!;
@@ -140,18 +140,25 @@ function RedactCanvas({
     }
   }, [rects, currentRect, pdfDimensions]);
 
-  const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    const rect = overlayRef.current!.getBoundingClientRect();
-    setStartPoint({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+  // Pointer position in canvas pixels; the canvas may be displayed smaller than it is drawn.
+  const toCanvas = (e: React.PointerEvent) => {
+    const overlay = overlayRef.current!;
+    const rect = overlay.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) * overlay.width) / rect.width,
+      y: ((e.clientY - rect.top) * overlay.height) / rect.height,
+    };
+  };
+
+  const handleMouseDown = useCallback((e: React.PointerEvent) => {
+    setStartPoint(toCanvas(e));
     setDrawing(true);
   }, []);
 
   const handleMouseMove = useCallback(
-    (e: React.MouseEvent) => {
+    (e: React.PointerEvent) => {
       if (!drawing || !startPoint) return;
-      const rect = overlayRef.current!.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
+      const { x, y } = toCanvas(e);
       setCurrentRect({
         x: Math.min(startPoint.x, x),
         y: Math.min(startPoint.y, y),
@@ -192,15 +199,15 @@ function RedactCanvas({
   return (
     <div className="space-y-3">
       {/* Canvas stack */}
-      <div className="relative inline-block">
-        <canvas ref={canvasRef} className="rounded-lg shadow-sm block" />
+      <div className="relative w-full" style={{ maxWidth: CANVAS_WIDTH }}>
+        <canvas ref={canvasRef} className="block h-auto w-full rounded-[4px] shadow-sm" />
         <canvas
           ref={overlayRef}
-          className="absolute inset-0 cursor-crosshair rounded-lg"
-          onMouseDown={handleMouseDown}
-          onMouseMove={handleMouseMove}
-          onMouseUp={handleMouseUp}
-          onMouseLeave={handleMouseUp}
+          className="absolute inset-0 size-full cursor-crosshair touch-none rounded-[4px]"
+          onPointerDown={handleMouseDown}
+          onPointerMove={handleMouseMove}
+          onPointerUp={handleMouseUp}
+          onPointerLeave={handleMouseUp}
         />
       </div>
 
@@ -210,13 +217,14 @@ function RedactCanvas({
           {rects.map((r, idx) => (
             <span
               key={idx}
-              className="inline-flex items-center gap-1.5 text-xs bg-muted px-2.5 py-1 rounded-full text-muted-foreground"
+              className="inline-flex items-center gap-1.5 rounded-[3px] border border-[var(--line)] bg-[var(--paper-card)] px-2 py-1 font-mono text-[11.5px] text-[var(--ink-soft)]"
             >
-              Rect {idx + 1}
+              Area {idx + 1}
               <button
                 type="button"
                 onClick={() => onRemoveRect(idx)}
-                className="hover:text-destructive transition-colors"
+                aria-label={`Remove area ${idx + 1}`}
+                className="transition-colors hover:text-destructive"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -245,6 +253,7 @@ export default function RedactPdfPage() {
     setError,
     reset,
     download,
+    resultFilename,
   } = usePdfTool();
 
   const [pageCount, setPageCount] = useState(0);
@@ -337,31 +346,9 @@ export default function RedactPdfPage() {
     setError(null);
 
     try {
-      const { PDFDocument, rgb } = await import("pdf-lib");
-      const buf = await file.arrayBuffer();
-      const pdfDoc = await PDFDocument.load(buf, { ignoreEncryption: true });
-      const pages = pdfDoc.getPages();
-
-      Object.entries(redactions).forEach(([pageNumStr, rects]) => {
-        const pageIndex = parseInt(pageNumStr) - 1;
-        const page = pages[pageIndex];
-        if (!page) return;
-        const { height } = page.getSize();
-
-        rects.forEach((r) => {
-          // Convert from canvas coordinate system (origin top-left, y downward)
-          // to PDF coordinate system (origin bottom-left, y upward)
-          page.drawRectangle({
-            x: r.x,
-            y: height - r.y - r.height,
-            width: r.width,
-            height: r.height,
-            color: rgb(0, 0, 0),
-          });
-        });
-      });
-
-      const bytes = await pdfDoc.save();
+      const { redactPdf } = await import("@/lib/pdf/mupdf-tools.client");
+      // The areas are in pdf.js viewport points at scale 1, which is MuPDF's page space.
+      const bytes = redactPdf(await file.arrayBuffer(), redactions);
       const blob = new Blob([bytes as BlobPart], { type: "application/pdf" });
       setResult(
         blob,
@@ -380,176 +367,130 @@ export default function RedactPdfPage() {
 
   const currentPageRects = redactions[selectedPage] ?? [];
 
+  const redactedFile = useMemo(
+    () => (result && file ? new File([result], file.name, { type: "application/pdf" }) : null),
+    [result, file]
+  );
+  const shownFile = redactedFile ?? file;
+  const pagesWithRedactions = Object.values(redactions).filter((r) => r.length > 0).length;
+
+  const dropZone = (
+    <FileDropZone
+      accept=".pdf"
+      multiple={false}
+      files={files}
+      onFiles={addFiles}
+      onRemove={handleRemoveFile}
+      label="Drop your PDF here or click to browse"
+      sublabel={`.pdf up to 100MB and ${MAX_PAGES} pages`}
+    />
+  );
+
   return (
     <ToolPageLayout tool={tool}>
-      <div className="space-y-6">
-        {/* File upload — hidden once we have a result */}
-        {!result && (
-          <FileDropZone
-            accept=".pdf"
-            multiple={false}
-            files={files}
-            onFiles={addFiles}
-            onRemove={handleRemoveFile}
-            label="Drop your PDF here or click to browse"
-            sublabel={`Single PDF file, up to 100MB and ${MAX_PAGES} pages`}
-          />
-        )}
-
-        {/* Error */}
-        {error && (
-          <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-sm">
-            {error}
-          </div>
-        )}
-
-        {/* Redaction editor */}
-        {file && pageCount > 0 && !result && (
-          <div className="space-y-5">
-            {/* Page thumbnail strip */}
-            <div className="bg-card border border-border rounded-xl p-4 space-y-3">
-              <h3 className="text-sm font-semibold text-foreground tracking-tight">
-                Pages
-              </h3>
-              <div className="flex gap-3 overflow-x-auto pb-2">
-                {Array.from({ length: pageCount }, (_, i) => i + 1).map(
-                  (pageNum) => {
-                    const pageRedactCount = (
-                      redactions[pageNum] ?? []
-                    ).length;
+      {!file || !shownFile || pageCount === 0 ? (
+        <>
+          {error && (
+            <p role="alert" className="mb-4 rounded-[6px] border border-destructive/25 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
+              {error}
+            </p>
+          )}
+          {dropZone}
+        </>
+      ) : (
+        <ToolWorkspace
+          stage={
+            <>
+              {pageCount > 1 && (
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {Array.from({ length: pageCount }, (_, i) => i + 1).map((pageNum) => {
+                    const pageRedactCount = (redactions[pageNum] ?? []).length;
                     return (
                       <button
                         key={pageNum}
                         type="button"
                         onClick={() => handleSelectPage(pageNum)}
+                        aria-label={`Page ${pageNum}`}
+                        aria-current={selectedPage === pageNum}
                         className={cn(
-                          "relative shrink-0 flex flex-col items-center gap-1.5 p-2 rounded-lg border-2 transition-all duration-150",
-                          selectedPage === pageNum
-                            ? "ring-2 ring-primary border-primary bg-primary/5"
-                            : "border-border bg-card hover:border-muted-foreground/30"
+                          "relative shrink-0 border p-1 transition-colors",
+                          selectedPage === pageNum ? "border-[var(--ink)]" : "border-[var(--line)] hover:border-[var(--ink-soft)]"
                         )}
                       >
-                        <PdfPagePreview
-                          file={file}
-                          pageNumber={pageNum}
-                          width={120}
-                        />
-                        <span className="text-xs font-medium text-muted-foreground">
-                          Page {pageNum}
-                        </span>
+                        <PdfPagePreview key={`${shownFile.name}-${!!result}`} file={shownFile} pageNumber={pageNum} width={56} />
+                        <span className="mt-1 block font-mono text-[10.5px] text-[var(--ink-soft)]">{pageNum}</span>
                         {pageRedactCount > 0 && (
-                          <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 flex items-center justify-center rounded-full bg-destructive text-destructive-foreground text-[10px] font-bold">
+                          <span className="absolute -top-1.5 -right-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-[var(--ink)] px-1 text-[10px] font-semibold text-[var(--paper)]">
                             {pageRedactCount}
                           </span>
                         )}
                       </button>
                     );
-                  }
-                )}
-              </div>
-            </div>
-
-            {/* Selected page canvas */}
-            <div className="bg-card border border-border rounded-xl p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-foreground tracking-tight">
-                  Page {selectedPage} of {pageCount}
-                </h3>
-                <span className="text-xs text-muted-foreground">
-                  {currentPageRects.length}{" "}
-                  {currentPageRects.length === 1 ? "redaction" : "redactions"}{" "}
-                  on this page
-                </span>
-              </div>
-
-              <RedactCanvas
-                file={file}
-                pageNumber={selectedPage}
-                rects={currentPageRects}
-                onAddRect={handleAddRect}
-                onRemoveRect={handleRemoveRect}
-              />
-
-              {/* Instructions */}
-              <div className="flex items-start gap-2 text-xs text-muted-foreground">
-                <Info className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-                <span>
-                  Click and drag to draw redaction areas. Click the X on a
-                  redaction to remove it.
-                </span>
-              </div>
-            </div>
-
-            {/* Summary and apply button */}
-            <div className="bg-card border border-border rounded-xl p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="text-sm text-foreground">
-                  <span className="font-semibold">{totalRedactions}</span>{" "}
-                  {totalRedactions === 1 ? "redaction" : "redactions"} across{" "}
-                  <span className="font-semibold">
-                    {
-                      Object.values(redactions).filter((r) => r.length > 0)
-                        .length
-                    }
-                  </span>{" "}
-                  {Object.values(redactions).filter((r) => r.length > 0)
-                    .length === 1
-                    ? "page"
-                    : "pages"}
+                  })}
                 </div>
-              </div>
-
-              <Button
-                size="lg"
-                onClick={handleApplyRedactions}
-                disabled={isProcessing || totalRedactions === 0}
-                className="w-full"
-              >
-                {isProcessing ? (
-                  <>
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    Applying Redactions...
-                  </>
+              )}
+              <div className={cn(stage, "justify-start sm:justify-center")}>
+                {redactedFile ? (
+                  <PdfPagePreview
+                    key="redacted"
+                    file={redactedFile}
+                    pageNumber={selectedPage}
+                    width={600}
+                    className="max-w-full [&_canvas]:h-auto [&_canvas]:max-w-full"
+                  />
                 ) : (
-                  <>
-                    <EyeOff className="w-4 h-4 mr-2" />
-                    Apply Redactions
-                  </>
+                  <RedactCanvas
+                    file={file}
+                    pageNumber={selectedPage}
+                    rects={currentPageRects}
+                    onAddRect={handleAddRect}
+                    onRemoveRect={handleRemoveRect}
+                  />
                 )}
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {/* Result */}
-        {result && (
-          <div className="text-center space-y-4">
-            <div className="p-6 bg-card border border-border rounded-xl">
-              <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-3">
-                <EyeOff className="w-6 h-6 text-primary" />
               </div>
-              <h3 className="text-lg font-semibold text-foreground mb-1">
-                PDF Redacted
-              </h3>
-              <p className="text-sm text-muted-foreground mb-4">
-                {totalRedactions}{" "}
-                {totalRedactions === 1 ? "area has" : "areas have"} been
-                permanently blacked out.
-              </p>
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                <Button onClick={download} size="lg">
-                  <Download className="w-4 h-4 mr-2" />
-                  Download Redacted PDF
-                </Button>
-                <Button variant="outline" size="lg" onClick={reset}>
-                  <RotateCcw className="w-4 h-4 mr-2" />
-                  Redact Another
-                </Button>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
+            </>
+          }
+          panel={
+            <>
+              <PanelGroup label="File">{dropZone}</PanelGroup>
+              <PanelGroup label="Redactions">
+                <p className="text-[13.5px] text-[var(--ink)]">
+                  {totalRedactions} {totalRedactions === 1 ? "area" : "areas"}
+                  {totalRedactions > 0 && (
+                    <span className="text-[var(--ink-soft)]">
+                      {" "}
+                      on {pagesWithRedactions} {pagesWithRedactions === 1 ? "page" : "pages"}
+                    </span>
+                  )}
+                </p>
+                {!result && (
+                  <p className="text-[12px] text-[var(--ink-soft)]">
+                    Drag on the page to mark an area. Text and images under it are removed, not just covered.
+                  </p>
+                )}
+              </PanelGroup>
+              <ToolActions
+                label={
+                  <>
+                    <EyeOff className="mr-2 size-4" />
+                    Redact PDF
+                  </>
+                }
+                busyLabel="Redacting..."
+                onRun={handleApplyRedactions}
+                disabled={totalRedactions === 0}
+                busy={isProcessing}
+                error={error}
+                done={!!result}
+                onDownload={download}
+                result={result}
+                resultName={resultFilename}
+                onReset={reset}
+              />
+            </>
+          }
+        />
+      )}
     </ToolPageLayout>
   );
 }

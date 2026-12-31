@@ -15,15 +15,19 @@ export default function SSOCallback() {
   const { isSignedIn, isLoaded: isAuthLoaded } = useAuth();
   const router = useRouter();
   const hasHandled = useRef(false);
+  const redirectRef = useRef<string | null>(null);
 
   useEffect(() => {
+    // Read the intended redirect once per page load. This effect re-runs as Clerk's state loads, and the key is
+    // cleared on the first read, so later runs must reuse the value instead of falling back to /dashboard.
+    if (redirectRef.current === null) {
+      redirectRef.current = sessionStorage.getItem(REDIRECT_URL_KEY) || "/dashboard";
+      sessionStorage.removeItem(REDIRECT_URL_KEY);
+    }
+    const finalRedirect = redirectRef.current;
     const handleCallback = async () => {
       if (hasHandled.current) return;
       if (!isSignInLoaded || !isSignUpLoaded || !isAuthLoaded) return;
-
-      const storedRedirect = sessionStorage.getItem(REDIRECT_URL_KEY);
-      sessionStorage.removeItem(REDIRECT_URL_KEY);
-      const finalRedirect = storedRedirect || "/dashboard";
 
       // Already signed in
       if (isSignedIn) {
@@ -73,7 +77,7 @@ export default function SSOCallback() {
     const fallback = setTimeout(() => {
       if (!hasHandled.current) {
         hasHandled.current = true;
-        router.push("/dashboard");
+        router.push(finalRedirect);
       }
     }, 3000);
 

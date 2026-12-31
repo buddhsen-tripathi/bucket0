@@ -110,9 +110,8 @@ export default function AgentBucketPage() {
         </div>
         <div className="rise mt-14 md:mt-20" style={delay(420)}>
           <BrushPanel
-            id="agentbucket-hero"
             tone={resolvedTheme === "dark" ? "night" : "lilac"}
-            className="rounded-[14px] max-md:!bg-transparent max-md:after:!hidden max-md:[&>svg]:hidden md:p-5 lg:p-10"
+            className="rounded-[14px] max-md:!bg-transparent max-md:[&>picture]:hidden md:p-5 lg:p-10"
           >
             <AgentRun />
           </BrushPanel>

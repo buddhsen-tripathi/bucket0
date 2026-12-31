@@ -1,4 +1,4 @@
-// Homepage sections after AgentBucket: the drive, the free tools, the open-source repository and the closing call to action.
+// Homepage sections after AgentBucket: the drive, the open-source repository and the closing call to action.
 import Link from "@/web/compat/link";
 import { SignedIn, SignedOut } from "@/components/clerk-compat";
 import {
@@ -15,14 +15,13 @@ import {
   UserPlusIcon,
 } from "@/components/icons";
 import { Logo } from "@/components/Logo";
-import { IMAGE_TOOLS, PDF_TOOLS } from "@/components/pdf-tools/tool-config";
 import { BrushPanel } from "@/components/site/BrushPanel";
 import { GithubStars } from "@/components/site/GithubStars";
 import { SectionHead } from "@/components/site/SectionHead";
 import { button, container, GITHUB_URL } from "@/components/site/styles";
 import { useTheme } from "@/components/ThemeProvider";
 import { cn } from "@/lib/shared/utils";
-import { pageLink, Window } from "./AgentSections";
+import { Window } from "./AgentSections";
 
 const SIDEBAR = [
   { label: "My Drive", icon: FolderIcon, active: true },
@@ -143,16 +142,15 @@ export function DriveSection() {
   const { resolvedTheme } = useTheme();
   return (
     <section aria-labelledby="drive-heading" className={cn(container, "pt-24 md:pt-32")}>
-      <SectionHead id="drive-heading" label="Drive" title="Pay for storage. Use it however you like.">
+      <SectionHead id="drive-heading" label="Drive" title="Pay for storage and use it however you like">
         <p>
-          The same account is an encrypted drive for your own files. Upload in the browser, use any S3 tool, connect the
-          buckets you already pay for and share folders with your team.
+          One encrypted storage plan behind your drive, the S3 API and AgentBucket, with the buckets you already pay for
+          in the same dashboard.
         </p>
       </SectionHead>
       <BrushPanel
-        id="drive"
         tone={resolvedTheme === "dark" ? "night" : "lilac"}
-        className="reveal mt-12 rounded-[14px] md:mt-16 max-md:!bg-transparent max-md:after:!hidden max-md:[&>svg]:hidden"
+        className="reveal mt-12 rounded-[14px] md:mt-16 max-md:!bg-transparent max-md:[&>picture]:hidden"
       >
         <div aria-hidden inert className="relative md:px-10 md:pt-10 md:pb-24 lg:px-20 lg:pt-16 lg:pb-28">
           <DriveWindow />
@@ -170,45 +168,6 @@ export function DriveSection() {
           </li>
         ))}
       </ul>
-    </section>
-  );
-}
-
-export function ToolsSection() {
-  const groups = [
-    { label: "PDF", tools: PDF_TOOLS },
-    { label: "Image", tools: IMAGE_TOOLS },
-  ];
-  return (
-    <section aria-labelledby="tools-heading" className={cn(container, "pt-24 md:pt-32")}>
-      <SectionHead id="tools-heading" label="Free tools" title="PDF and image tools that run in your browser">
-        <p>
-          Merge, sign, redact, compress and convert without uploading anything. Files stay on your device, and you
-          don&apos;t need an account.{" "}
-          <Link href="/tools" className={pageLink}>
-            All {PDF_TOOLS.length + IMAGE_TOOLS.length} tools
-          </Link>
-        </p>
-      </SectionHead>
-      <div className="reveal mt-12 grid gap-px overflow-hidden rounded-[12px] bg-[var(--line)] ring-1 ring-[var(--line)] md:mt-16 lg:grid-cols-[160px_minmax(0,1fr)]">
-        {groups.map((g) => (
-          <div key={g.label} className="contents">
-            <p className="bg-[var(--paper)] px-5 pt-5 font-mono text-[11px] tracking-[0.14em] text-[var(--ink-soft)] uppercase lg:py-5">{g.label}</p>
-            <ul className="flex flex-wrap gap-2 bg-[var(--paper)] p-5">
-              {g.tools.map((t) => (
-                <li key={t.slug}>
-                  <Link
-                    href={`/tools/${t.slug}`}
-                    className="inline-flex rounded-[4px] bg-[var(--paper-card)] px-3 py-1.5 text-[13.5px] ring-1 ring-[var(--line)] transition-colors hover:ring-[var(--ink)]"
-                  >
-                    {t.name}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </div>
     </section>
   );
 }
@@ -231,8 +190,8 @@ export function OpenSourceSection() {
             Read the code that holds your files
           </h2>
           <p className="mt-5 max-w-xl text-[17px] leading-relaxed text-[var(--ink-soft)]">
-            Bucket0 is open source under AGPL-3.0. Check how encryption, quotas and sharing work, or run your own copy on
-            Cloudflare.
+            Bucket0 is open source under AGPL-3.0, so you can see exactly how your files are encrypted, counted and
+            shared, or run your own copy on Cloudflare.
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className={button.solid}>
@@ -272,7 +231,7 @@ export function OpenSourceSection() {
 export function ClosingCta() {
   return (
     <section className={cn(container, "pt-24 pb-8 md:pt-32")}>
-      <BrushPanel id="closing" tone="night" className="reveal rounded-[14px] text-white">
+      <BrushPanel tone="night" className="reveal rounded-[14px] text-white">
         <div className="flex min-h-[320px] flex-col items-start justify-end gap-8 p-8 md:p-14 lg:flex-row lg:items-end lg:justify-between">
           <h2 className="display max-w-3xl text-balance text-[clamp(34px,4.6vw,60px)] leading-[1.02]">Give your agent somewhere to keep its work</h2>
           <div className="flex shrink-0 flex-wrap gap-3">

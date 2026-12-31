@@ -13,7 +13,7 @@ Cloud storage SaaS built with React Router, Hono, and Cloudflare Workers — enc
 - **File sharing** — Public and password-protected share links
 - **AgentBucket** — REST API for AI agents to upload, list, and download files programmatically
 - **Billing** — Subscription plans via Polar with metered usage
-- **Free tools** — 23 browser-based PDF and image tools (merge, split, OCR, resize, compress, and more) — files never leave the device
+- **Free tools** — 25 browser-based PDF, image, and file tools (merge, split, OCR, resize, lossless compress, unzip, photo metadata removal, and more) — files never leave the device
 
 ## Tech Stack
 

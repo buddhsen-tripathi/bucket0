@@ -1,13 +1,10 @@
-
 import type { CSSProperties } from "react";
 import { PlusIcon } from "lucide-react";
-import Link from "@/web/compat/link";
-import { ArrowRightIcon } from "@/components/icons";
-import { ALL_TOOLS, type ToolCategory } from "@/components/pdf-tools/tool-config";
+import { FILE_TOOLS, IMAGE_TOOLS, PDF_TOOLS, type ToolCategory } from "@/components/pdf-tools/tool-config";
 import ToolCard from "@/components/pdf-tools/ToolCard";
 import { LocalRunPanel } from "@/components/tools/LocalRunPanel";
 import { BrushPanel } from "@/components/site/BrushPanel";
-import { button, container, eyebrow, sectionTitle } from "@/components/site/styles";
+import { container, eyebrow, sectionTitle } from "@/components/site/styles";
 import { useTheme } from "@/components/ThemeProvider";
 import { cn } from "@/lib/shared/utils";
 import { nextMeta } from "@/web/compat/meta";
@@ -36,46 +33,40 @@ const FAQ_ITEMS = [
   },
 ];
 
-const GROUPS: { id: ToolCategory; kind: string; title: string; lead: string }[] = [
-  { id: "organize", kind: "PDF", title: "Organize", lead: "Combine files, split them apart and put pages in order." },
-  { id: "edit", kind: "PDF", title: "Edit", lead: "Sign, annotate, number, stamp and flatten pages." },
-  { id: "convert", kind: "PDF", title: "Convert", lead: "Turn images into a PDF and scans into searchable text." },
-  { id: "security", kind: "PDF", title: "Secure", lead: "Add or remove a password, or black out what others shouldn't see." },
-  { id: "image", kind: "Image", title: "Images", lead: "Convert, resize, crop, compress and clean up photos and graphics." },
+/** PDF tools keep related ones together: organize, edit, convert, then security. */
+const PDF_ORDER: ToolCategory[] = ["organize", "edit", "convert", "security"];
+
+const GROUPS = [
+  { title: "PDF", tools: PDF_ORDER.flatMap((c) => PDF_TOOLS.filter((t) => t.category === c)) },
+  { title: "Image", tools: IMAGE_TOOLS },
+  { title: "Files", tools: FILE_TOOLS },
 ];
 
 const delay = (ms: number) => ({ "--delay": `${ms}ms` }) as CSSProperties;
 
 export default function ToolsPage() {
   const { resolvedTheme } = useTheme();
-  const pdfCount = ALL_TOOLS.filter((t) => t.type !== "image").length;
-  const imageCount = ALL_TOOLS.length - pdfCount;
 
   return (
     <main className="min-h-screen">
       <section className={cn(container, "pt-14 pb-20 md:pt-24 md:pb-24")}>
         <div className="grid gap-10 lg:grid-cols-[3fr_2fr] lg:gap-16">
           <div>
-            <p className={cn(eyebrow, "rise")}>Free tools</p>
-            <h1 className="display rise mt-5 text-balance text-[clamp(44px,5.4vw,80px)] leading-[0.97]" style={delay(60)}>
-              PDF and image tools that never upload your files
+            <h1 className="display rise text-balance text-[clamp(44px,5.4vw,80px)] leading-[0.97]" style={delay(60)}>
+              Free tools that never upload your files
             </h1>
           </div>
           <div className="rise flex flex-col justify-end lg:pb-2" style={delay(300)}>
             <p className="max-w-[540px] text-[19px] leading-[1.45] text-[var(--ink)]/85 md:text-[20px]">
-              Merge, sign, redact or OCR a PDF. Resize, crop or compress an image. Everything runs in your browser, and
-              you don&apos;t need an account.
-            </p>
-            <p className="mt-6 font-mono text-[12px] text-[var(--ink-soft)]">
-              {pdfCount} PDF tools · {imageCount} image tools · 0 uploads
+              Merge, sign or redact a PDF. Resize or compress an image. Unzip a file or strip a photo&apos;s location. No
+              account needed.
             </p>
           </div>
         </div>
         <div className="rise mt-14 md:mt-20" style={delay(420)}>
           <BrushPanel
-            id="tools-hero"
             tone={resolvedTheme === "dark" ? "night" : "stone"}
-            className="rounded-[14px] max-md:!bg-transparent max-md:after:!hidden max-md:[&>svg]:hidden md:p-5 lg:px-24 lg:py-12"
+            className="rounded-[14px] max-md:!bg-transparent max-md:[&>picture]:hidden md:p-5 lg:px-24 lg:py-12"
           >
             <LocalRunPanel />
           </BrushPanel>
@@ -86,29 +77,20 @@ export default function ToolsPage() {
         <h2 id="all-tools" className={sectionTitle}>
           All tools
         </h2>
-        <div className="mt-10 md:mt-14">
-          {GROUPS.map((group) => {
-            const tools = ALL_TOOLS.filter((t) => t.category === group.id);
-            return (
-              <div
-                key={group.id}
-                className="grid gap-6 border-t border-[var(--line)] py-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)] lg:gap-12"
-              >
-                <div>
-                  <p className={eyebrow}>
-                    {group.kind} · {tools.length} tools
-                  </p>
-                  <h3 className="display mt-3 text-[28px] leading-tight">{group.title}</h3>
-                  <p className="mt-2 max-w-xs text-[14.5px] leading-relaxed text-[var(--ink-soft)]">{group.lead}</p>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-                  {tools.map((tool) => (
-                    <ToolCard key={tool.slug} tool={tool} />
-                  ))}
-                </div>
+        <div className="mt-10 space-y-14 md:mt-14 md:space-y-20">
+          {GROUPS.filter((g) => g.tools.length > 0).map((group) => (
+            <div key={group.title}>
+              <h3 className="flex items-baseline gap-3 border-b border-[var(--line)] pb-4 text-[22px] font-medium tracking-[-0.01em]">
+                {group.title}
+                <span className="font-mono text-[12px] font-normal text-[var(--ink-soft)]">{group.tools.length}</span>
+              </h3>
+              <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {group.tools.map((tool) => (
+                  <ToolCard key={tool.slug} tool={tool} />
+                ))}
               </div>
-            );
-          })}
+            </div>
+          ))}
         </div>
       </section>
 
@@ -132,19 +114,6 @@ export default function ToolsPage() {
         </div>
       </section>
 
-      <section className={cn(container, "pb-24")}>
-        <div className="flex flex-col items-start justify-between gap-6 rounded-[12px] border border-[var(--line)] bg-[var(--paper-card)] p-6 md:flex-row md:items-center md:p-8">
-          <div>
-            <h2 className="display text-[26px] leading-tight">Keep what you make</h2>
-            <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-[var(--ink-soft)]">
-              Store the results in Bucket0&apos;s encrypted drive and share them by link. 5 GB free.
-            </p>
-          </div>
-          <Link href="/sign-up" className={cn(button.solid, "shrink-0")}>
-            Create a free account <ArrowRightIcon aria-hidden className="size-4" />
-          </Link>
-        </div>
-      </section>
     </main>
   );
 }
@@ -152,7 +121,7 @@ export default function ToolsPage() {
 export const meta = () => nextMeta(constructMetadata({
   title: "Free PDF & Image Tools",
   description:
-    "Free browser-based PDF and image tools. Merge, split, sign PDFs. Convert, resize, crop, rotate, compress, filter, and watermark images. Your files never leave your browser.",
+    "Free browser-based PDF and image tools. Merge, split, sign PDFs. Convert, resize, crop, rotate, compress, filter, and watermark images. Compress any file losslessly, unzip archives, and remove metadata from photos, PDFs and Office files. Your files never leave your browser.",
   keywords: [
     "PDF tools",
     "image tools",
@@ -168,6 +137,16 @@ export const meta = () => nextMeta(constructMetadata({
     "resize image",
     "crop image",
     "compress image",
+    "compress files",
+    "lossless compression",
+    "unzip files online",
+    "open zip file",
+    "remove metadata",
+    "remove photo metadata",
+    "remove PDF metadata",
+    "remove document metadata",
+    "remove EXIF data",
+    "remove GPS from photo",
     "reduce image noise",
     "rotate image",
     "image filters",

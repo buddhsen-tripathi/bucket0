@@ -1,12 +1,13 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { PDFDocument } from "pdf-lib";
-import { Loader2, Download, RotateCcw, FileText } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import ToolPageLayout from "@/components/pdf-tools/ToolPageLayout";
 import FileDropZone from "@/components/pdf-tools/FileDropZone";
+import PdfPagePreview from "@/components/pdf-tools/PdfPagePreview";
+import { PanelGroup, Segmented, ToolActions, ToolWorkspace, field, stage } from "@/components/pdf-tools/ToolWorkspace";
 import { PDF_TOOLS } from "@/components/pdf-tools/tool-config";
 import { usePdfTool } from "@/hooks/usePdfTool";
+import { ENCRYPTED_PDF_MESSAGE, loadPdf } from "@/lib/shared/load-pdf";
 import { cn } from "@/lib/shared/utils";
 import { nextMeta } from "@/web/compat/meta";
 
@@ -15,71 +16,74 @@ const tool = PDF_TOOLS.find((t) => t.slug === "split")!;
 type SplitMode = "individual" | "custom";
 
 /**
- * Parses a range string like "1-3, 5, 7-10" into an array of 0-based page indices.
+ * Parses a range string like "1-3, 5, 7-10" into one group of 0-based page indices per range, in the order typed.
  * Validates against the total page count.
  */
 function parsePageRanges(
   input: string,
   totalPages: number
-): { pages: number[]; error: string | null } {
+): { groups: number[][]; error: string | null } {
   const trimmed = input.trim();
   if (!trimmed) {
-    return { pages: [], error: "Please enter page numbers or ranges." };
+    return { groups: [], error: "Please enter page numbers or ranges." };
   }
 
-  const pages: Set<number> = new Set();
+  const groups: number[][] = [];
+  const seen = new Set<string>();
   const parts = trimmed.split(",");
 
   for (const part of parts) {
     const segment = part.trim();
     if (!segment) continue;
 
+    let start: number;
+    let end: number;
     const rangeMatch = segment.match(/^(\d+)\s*-\s*(\d+)$/);
     if (rangeMatch) {
-      const start = parseInt(rangeMatch[1], 10);
-      const end = parseInt(rangeMatch[2], 10);
+      start = parseInt(rangeMatch[1], 10);
+      end = parseInt(rangeMatch[2], 10);
 
       if (start < 1 || end < 1) {
-        return { pages: [], error: `Invalid range "${segment}": page numbers start at 1.` };
+        return { groups: [], error: `Invalid range "${segment}": page numbers start at 1.` };
       }
       if (start > totalPages || end > totalPages) {
         return {
-          pages: [],
+          groups: [],
           error: `Invalid range "${segment}": document only has ${totalPages} page${totalPages === 1 ? "" : "s"}.`,
         };
       }
       if (start > end) {
-        return { pages: [], error: `Invalid range "${segment}": start page must be less than or equal to end page.` };
-      }
-
-      for (let i = start; i <= end; i++) {
-        pages.add(i - 1); // Convert to 0-based
+        return { groups: [], error: `Invalid range "${segment}": start page must be less than or equal to end page.` };
       }
     } else {
       const pageNum = parseInt(segment, 10);
       if (isNaN(pageNum) || segment !== String(pageNum)) {
-        return { pages: [], error: `Invalid entry "${segment}": please use numbers and ranges like "1-3, 5, 7-10".` };
+        return { groups: [], error: `Invalid entry "${segment}": please use numbers and ranges like "1-3, 5, 7-10".` };
       }
       if (pageNum < 1) {
-        return { pages: [], error: `Invalid page number "${segment}": page numbers start at 1.` };
+        return { groups: [], error: `Invalid page number "${segment}": page numbers start at 1.` };
       }
       if (pageNum > totalPages) {
         return {
-          pages: [],
+          groups: [],
           error: `Page ${pageNum} does not exist. The document has ${totalPages} page${totalPages === 1 ? "" : "s"}.`,
         };
       }
-      pages.add(pageNum - 1); // Convert to 0-based
+      start = end = pageNum;
     }
+
+    // The same range typed twice would give two identically named files.
+    const key = `${start}-${end}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    groups.push(Array.from({ length: end - start + 1 }, (_, i) => start - 1 + i)); // 0-based
   }
 
-  if (pages.size === 0) {
-    return { pages: [], error: "No valid pages specified." };
+  if (groups.length === 0) {
+    return { groups: [], error: "No valid pages specified." };
   }
 
-  // Sort pages in ascending order
-  const sorted = Array.from(pages).sort((a, b) => a - b);
-  return { pages: sorted, error: null };
+  return { groups, error: null };
 }
 
 export default function SplitPdfPage() {
@@ -95,6 +99,7 @@ export default function SplitPdfPage() {
     setResult,
     download,
     reset,
+    resultFilename,
   } = usePdfTool({ multiple: false });
 
   const [pageCount, setPageCount] = useState<number>(0);
@@ -113,17 +118,18 @@ export default function SplitPdfPage() {
     let cancelled = false;
     (async () => {
       try {
-        const arrayBuffer = await file.arrayBuffer();
-        const pdf = await PDFDocument.load(arrayBuffer, {
-          ignoreEncryption: true,
-        });
+        const pdf = await loadPdf(file);
         if (!cancelled) {
           setPageCount(pdf.getPageCount());
         }
-      } catch {
+      } catch (err) {
         if (!cancelled) {
           setPageCount(0);
-          setError("Could not read this PDF. The file may be corrupted.");
+          setError(
+            err instanceof Error && err.message === ENCRYPTED_PDF_MESSAGE
+              ? err.message
+              : "Could not read this PDF. The file may be corrupted."
+          );
         }
       }
     })();
@@ -137,42 +143,47 @@ export default function SplitPdfPage() {
     const file = files[0];
     if (!file || pageCount === 0) return;
 
-    // Determine which pages to extract
-    let pageIndices: number[];
+    // One output PDF per page, or per typed range
+    let groups: number[][];
 
     if (splitMode === "individual") {
-      // All pages
-      pageIndices = Array.from({ length: pageCount }, (_, i) => i);
+      groups = Array.from({ length: pageCount }, (_, i) => [i]);
     } else {
-      const { pages, error: parseError } = parsePageRanges(customRange, pageCount);
+      const { groups: parsed, error: parseError } = parsePageRanges(customRange, pageCount);
       if (parseError) {
         setError(parseError);
         return;
       }
-      pageIndices = pages;
-    }
-
-    if (pageIndices.length === 0) {
-      setError("No pages to extract.");
-      return;
+      groups = parsed;
     }
 
     setIsProcessing(true);
     setError(null);
 
     try {
-      const arrayBuffer = await file.arrayBuffer();
-      const sourcePdf = await PDFDocument.load(arrayBuffer, {
-        ignoreEncryption: true,
-      });
-      const newPdf = await PDFDocument.create();
-      const copiedPages = await newPdf.copyPages(sourcePdf, pageIndices);
-      copiedPages.forEach((page) => newPdf.addPage(page));
+      const sourcePdf = await loadPdf(file);
+      const baseName = file.name.replace(/\.[^.]+$/, "");
+      const outputs: { name: string; bytes: Uint8Array }[] = [];
 
-      const bytes = await newPdf.save();
-      const blob = new Blob([bytes as BlobPart], { type: "application/pdf" });
+      for (const pageIndices of groups) {
+        const newPdf = await PDFDocument.create();
+        const copiedPages = await newPdf.copyPages(sourcePdf, pageIndices);
+        copiedPages.forEach((page) => newPdf.addPage(page));
 
-      setResult(blob, "split.pdf");
+        const first = pageIndices[0] + 1;
+        const last = pageIndices[pageIndices.length - 1] + 1;
+        const label = first === last ? `${first}` : `pages-${first}-${last}`;
+        outputs.push({ name: `${baseName}-${label}.pdf`, bytes: await newPdf.save() });
+      }
+
+      if (outputs.length === 1) {
+        setResult(new Blob([outputs[0].bytes as BlobPart], { type: "application/pdf" }), outputs[0].name);
+      } else {
+        const JSZip = (await import("jszip")).default;
+        const zip = new JSZip();
+        for (const output of outputs) zip.file(output.name, output.bytes);
+        setResult(await zip.generateAsync({ type: "blob", mimeType: "application/zip" }), `${baseName}-split.zip`);
+      }
     } catch (err) {
       setError(
         err instanceof Error
@@ -186,168 +197,89 @@ export default function SplitPdfPage() {
 
   const sourceFile = files[0];
 
+  const dropZone = (
+    <FileDropZone
+      accept=".pdf"
+      multiple={false}
+      files={files}
+      onFiles={addFiles}
+      onRemove={removeFile}
+      label="Drop your PDF here or click to browse"
+    />
+  );
+
   return (
     <ToolPageLayout tool={tool}>
-      <div className="space-y-6">
-        {/* File drop zone */}
-        <FileDropZone
-          accept=".pdf"
-          multiple={false}
-          files={files}
-          onFiles={addFiles}
-          onRemove={removeFile}
-          label="Drop your PDF here or click to browse"
-          sublabel="Select a PDF file to split"
-        />
-
-        {/* File info and options */}
-        {sourceFile && pageCount > 0 && (
-          <div className="bg-card border border-border rounded-xl p-5 space-y-5">
-            {/* Page count info */}
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
-                <FileText className="w-5 h-5 text-primary" />
-              </div>
-              <div>
-                <p className="text-sm font-medium text-foreground">
-                  {sourceFile.name}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {pageCount} page{pageCount === 1 ? "" : "s"}
-                </p>
-              </div>
-            </div>
-
-            {/* Split mode selection */}
-            <div className="space-y-3">
-              <p className="text-sm font-medium text-foreground">
-                Split Mode
+      {!(sourceFile && pageCount > 0) ? (
+        <>
+          {error && (
+            <p role="alert" className="mb-4 rounded-[6px] border border-destructive/25 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
+              {error}
+            </p>
+          )}
+          {dropZone}
+        </>
+      ) : (
+        <ToolWorkspace
+          stage={
+            <div className={cn(stage, "flex-col gap-3")}>
+              <PdfPagePreview file={sourceFile} pageNumber={1} width={600} className="max-w-full [&_canvas]:h-auto [&_canvas]:max-w-full" />
+              <p className="font-mono text-[12px] text-[var(--ink-soft)]">
+                {pageCount} page{pageCount === 1 ? "" : "s"}
               </p>
-              <div className="flex gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSplitMode("individual");
-                    setError(null);
-                  }}
-                  className={cn(
-                    "flex-1 px-4 py-3 rounded-lg border text-sm font-medium transition-all",
-                    splitMode === "individual"
-                      ? "border-primary bg-primary/5 text-primary"
-                      : "border-border bg-muted/30 text-muted-foreground hover:border-primary/50"
-                  )}
-                >
-                  All Pages
-                  <span className="block text-xs font-normal mt-0.5 opacity-75">
-                    Keep all {pageCount} pages as-is
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSplitMode("custom");
-                    setError(null);
-                  }}
-                  className={cn(
-                    "flex-1 px-4 py-3 rounded-lg border text-sm font-medium transition-all",
-                    splitMode === "custom"
-                      ? "border-primary bg-primary/5 text-primary"
-                      : "border-border bg-muted/30 text-muted-foreground hover:border-primary/50"
-                  )}
-                >
-                  Custom Ranges
-                  <span className="block text-xs font-normal mt-0.5 opacity-75">
-                    Choose specific pages
-                  </span>
-                </button>
-              </div>
             </div>
-
-            {/* Custom range input */}
-            {splitMode === "custom" && (
-              <div className="space-y-2">
-                <label
-                  htmlFor="page-ranges"
-                  className="text-sm font-medium text-foreground"
-                >
-                  Page Ranges
-                </label>
-                <input
-                  id="page-ranges"
-                  type="text"
-                  value={customRange}
-                  onChange={(e) => {
-                    setCustomRange(e.target.value);
+          }
+          panel={
+            <>
+              <PanelGroup label="File">{dropZone}</PanelGroup>
+              <PanelGroup label="Pages">
+                <Segmented
+                  label="Split mode"
+                  value={splitMode}
+                  onChange={(m) => {
+                    setSplitMode(m);
                     setError(null);
+                    setResult(null);
                   }}
-                  placeholder={`e.g., 1-3, 5, 7-${pageCount}`}
-                  className={cn(
-                    "w-full px-4 py-2.5 rounded-lg border bg-background text-foreground text-sm",
-                    "placeholder:text-muted-foreground",
-                    "focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary",
-                    "border-border"
-                  )}
+                  options={[
+                    { value: "individual", label: "All pages" },
+                    { value: "custom", label: "Custom ranges" },
+                  ]}
                 />
-                <p className="text-xs text-muted-foreground">
-                  Enter page numbers and ranges separated by commas. Pages 1 to{" "}
-                  {pageCount} are available.
-                </p>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Error display */}
-        {error && (
-          <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-sm">
-            {error}
-          </div>
-        )}
-
-        {/* Action buttons */}
-        {sourceFile && pageCount > 0 && (
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              onClick={handleSplit}
-              disabled={
-                isProcessing ||
-                files.length === 0 ||
-                (splitMode === "custom" && !customRange.trim())
-              }
-              size="lg"
-            >
-              {isProcessing ? (
-                <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Splitting...
-                </>
-              ) : (
-                "Split PDF"
-              )}
-            </Button>
-
-            {result && (
-              <>
-                <Button onClick={download} variant="outline" size="lg">
-                  <Download className="w-4 h-4 mr-2" />
-                  Download split.pdf
-                </Button>
-                <Button onClick={reset} variant="ghost" size="lg">
-                  <RotateCcw className="w-4 h-4 mr-2" />
-                  Start Over
-                </Button>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* Success message */}
-        {result && (
-          <div className="p-3 bg-success/10 border border-success/20 rounded-lg text-success dark:text-success text-sm">
-            PDF split successfully. Click &quot;Download&quot; to save your file.
-          </div>
-        )}
-      </div>
+                {splitMode === "custom" && (
+                  <input
+                    id="page-ranges"
+                    type="text"
+                    aria-label="Page ranges"
+                    value={customRange}
+                    onChange={(e) => {
+                      setCustomRange(e.target.value);
+                      setError(null);
+                      setResult(null);
+                    }}
+                    placeholder={`e.g. 1-3, 5, 7-${pageCount}`}
+                    className={field}
+                  />
+                )}
+              </PanelGroup>
+              <ToolActions
+                label="Split PDF"
+                busyLabel="Splitting..."
+                onRun={handleSplit}
+                disabled={files.length === 0 || (splitMode === "custom" && !customRange.trim())}
+                busy={isProcessing}
+                error={error}
+                done={!!result}
+                onDownload={download}
+                result={result}
+                resultName={resultFilename}
+                onReset={reset}
+                filename={resultFilename}
+              />
+            </>
+          }
+        />
+      )}
     </ToolPageLayout>
   );
 }

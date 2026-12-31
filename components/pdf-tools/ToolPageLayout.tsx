@@ -1,9 +1,8 @@
 import type { CSSProperties, ReactNode } from "react";
 import Link from "@/web/compat/link";
-import { ArrowRightIcon, ChevronRightIcon, LockCloseIcon } from "@/components/icons";
+import { ArrowRightIcon, ChevronRightIcon } from "@/components/icons";
 import { BrushPanel } from "@/components/site/BrushPanel";
-import { SectionHead } from "@/components/site/SectionHead";
-import { container, eyebrow } from "@/components/site/styles";
+import { container, eyebrow, sectionTitle } from "@/components/site/styles";
 import { useTheme } from "@/components/ThemeProvider";
 import { cn } from "@/lib/shared/utils";
 import ToolCard from "./ToolCard";
@@ -51,6 +50,9 @@ const NEXT_STEPS: Record<string, string[]> = {
   "filter-image": ["reduce-image-noise", "crop-image", "watermark-image", "compress-image"],
   "reduce-image-noise": ["filter-image", "compress-image", "resize-image", "crop-image"],
   "watermark-image": ["compress-image", "resize-image", "convert-image", "watermark"],
+  "compress-files": ["compress-image", "merge", "protect", "convert-image"],
+  unzip: ["compress-files", "merge", "convert-image", "compress-image"],
+  "remove-metadata": ["redact", "protect", "compress-image", "compress-files"],
 };
 
 /** Four tools to suggest: the curated next steps, filled from the same category and kind if any are missing. */
@@ -64,50 +66,37 @@ function nextTools(tool: Tool) {
 export default function ToolPageLayout({ tool, children }: ToolPageLayoutProps) {
   const { resolvedTheme } = useTheme();
   const Icon = tool.icon;
-  const isImage = tool.type === "image";
+  const kindLabel = tool.type === "file" ? "File" : tool.type === "image" ? "Image" : "PDF";
 
   return (
     <main className="min-h-screen">
       <section className={cn(container, "pt-14 pb-20 md:pt-24 md:pb-24")}>
-        <div className="grid gap-6 lg:grid-cols-[3fr_2fr] lg:gap-16">
-          <div>
-            <nav aria-label="Breadcrumb" className={cn(eyebrow, "rise flex items-center gap-1.5")}>
-              <Link href="/tools" className="transition-colors hover:text-[var(--ink)]">
-                Tools
-              </Link>
-              <ChevronRightIcon aria-hidden className="size-3" />
-              <span>{isImage ? "Image" : "PDF"}</span>
-            </nav>
-            <h1 className="display rise mt-5 text-balance text-[clamp(44px,5.6vw,84px)] leading-[0.98]" style={delay(60)}>
-              {tool.name}
-            </h1>
-          </div>
-          <div className="rise flex flex-col justify-end lg:pb-2" style={delay(200)}>
-            <p className="max-w-[520px] text-[19px] leading-[1.45] text-[var(--ink)]/85 md:text-[20px]">{tool.description}</p>
-            <p className="mt-4 flex items-center gap-1.5 font-mono text-[12px] text-[var(--ink-soft)]">
-              <LockCloseIcon aria-hidden className="size-3.5" />
-              Runs in this tab · 0 uploads · no account
-            </p>
-          </div>
+        <div>
+          <nav aria-label="Breadcrumb" className={cn(eyebrow, "rise flex items-center gap-1.5")}>
+            <Link href="/tools" className="transition-colors hover:text-[var(--ink)]">
+              Tools
+            </Link>
+            <ChevronRightIcon aria-hidden className="size-3" />
+            <span>{kindLabel}</span>
+          </nav>
+          <h1 className="display rise mt-5 text-balance text-[clamp(44px,5.6vw,84px)] leading-[0.98]" style={delay(60)}>
+            {tool.name}
+          </h1>
+          <p className="rise mt-4 max-w-[520px] text-[19px] leading-[1.45] text-[var(--ink)]/85 md:text-[20px]" style={delay(200)}>
+            {tool.description}
+          </p>
         </div>
 
         {/* Phones get the tool on the page background: the brush frame only suits wide screens. */}
         <div className="rise mt-10 md:mt-16" style={delay(300)}>
           <BrushPanel
-            id={`tool-${tool.slug}`}
             tone={resolvedTheme === "dark" ? "night" : "stone"}
-            className="rounded-[14px] max-md:!bg-transparent max-md:after:!hidden max-md:[&>svg]:hidden md:p-5 lg:px-24 lg:py-12"
+            className="rounded-[14px] max-md:!bg-transparent max-md:[&>picture]:hidden md:p-5 lg:p-10"
           >
             <div className="relative z-10 overflow-hidden rounded-[10px] bg-[var(--paper-card)] text-[var(--ink)] shadow-[var(--shadow-code)] ring-1 ring-black/10 dark:ring-white/10">
-              <div className="flex items-center justify-between gap-4 border-b border-[var(--line)] px-4 py-2.5 sm:px-5">
-                <span className="flex min-w-0 items-center gap-2 font-mono text-[12px] text-[var(--ink-soft)]">
-                  <Icon aria-hidden strokeWidth={1.6} className="size-3.5 shrink-0 text-[var(--ink)]" />
-                  <span className="truncate">bucket0.com/tools/{tool.slug}</span>
-                </span>
-                <span className="flex shrink-0 items-center gap-1.5 text-[12px] text-[var(--ink-soft)]">
-                  <LockCloseIcon aria-hidden className="size-3.5" />
-                  <span className="hidden sm:inline">Runs on this device</span>
-                </span>
+              <div className="flex items-center gap-2 border-b border-[var(--line)] px-4 py-2.5 font-mono text-[12px] text-[var(--ink-soft)] sm:px-5">
+                <Icon aria-hidden strokeWidth={1.6} className="size-3.5 shrink-0 text-[var(--ink)]" />
+                <span className="truncate">bucket0.com/tools/{tool.slug}</span>
               </div>
               <div className={workspace}>{children}</div>
             </div>
@@ -116,18 +105,21 @@ export default function ToolPageLayout({ tool, children }: ToolPageLayoutProps) 
       </section>
 
       <section aria-labelledby="next-tools" className={cn(container, "pb-24 md:pb-32")}>
-        <SectionHead id="next-tools" label="Next" title={`Often used after ${tool.name}`}>
-          <p>
-            Download the result and drop it into the next one. It stays on your device the whole way.{" "}
-            <Link
-              href="/tools"
-              className="group inline-flex items-center gap-1.5 font-medium text-[var(--ink)] underline decoration-[var(--line)] underline-offset-4 hover:decoration-[var(--ink)]"
-            >
-              All {ALL_TOOLS.length} tools
-              <ArrowRightIcon aria-hidden className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-            </Link>
-          </p>
-        </SectionHead>
+        <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+          <div>
+            <p className={eyebrow}>Next</p>
+            <h2 id="next-tools" className={cn(sectionTitle, "mt-4 text-balance")}>
+              Often used after {tool.name}
+            </h2>
+          </div>
+          <Link
+            href="/tools"
+            className="group inline-flex items-center gap-1.5 pb-1.5 text-[17px] font-medium text-[var(--ink)] underline decoration-[var(--line)] underline-offset-4 hover:decoration-[var(--ink)]"
+          >
+            All {ALL_TOOLS.length} tools
+            <ArrowRightIcon aria-hidden className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+          </Link>
+        </div>
         <div className="mt-10 grid gap-3 sm:grid-cols-2 md:mt-14 lg:grid-cols-4">
           {nextTools(tool).map((t) => (
             <ToolCard key={t.slug} tool={t} />

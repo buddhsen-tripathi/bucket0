@@ -1,10 +1,9 @@
 
 import { useState, useCallback, useRef, useEffect } from "react";
-import { Loader2, Download, RotateCcw } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/shared/utils";
 import ToolPageLayout from "@/components/pdf-tools/ToolPageLayout";
 import FileDropZone from "@/components/pdf-tools/FileDropZone";
+import { PanelGroup, ToolActions, ToolWorkspace, stage } from "@/components/pdf-tools/ToolWorkspace";
 import { IMAGE_TOOLS } from "@/components/pdf-tools/tool-config";
 import { useImageTool } from "@/hooks/useImageTool";
 import { getOutputFormat } from "@/lib/shared/image-format-utils";
@@ -139,6 +138,7 @@ export default function CropImagePage() {
     setResult,
     download,
     reset,
+    resultFilename,
   } = useImageTool();
 
   const [preset, setPreset] = useState<AspectPreset>("free");
@@ -257,6 +257,11 @@ export default function CropImagePage() {
       setSelection(buildCenteredSelection(cw, ch, ratio));
     });
   }, [imageEl, preset]);
+
+  // Any change to the crop area makes an earlier result stale
+  useEffect(() => {
+    setResult(null);
+  }, [selection, setResult]);
 
   // Resize handler
   useEffect(() => {
@@ -566,51 +571,30 @@ export default function CropImagePage() {
 
   const naturalCrop = getNaturalCrop();
 
+  const dropZone = (
+    <FileDropZone
+      accept="image/*"
+      files={file ? [file] : []}
+      onFiles={(files) => setFile(files[0] || null)}
+      onRemove={() => reset()}
+      label="Drop your image here or click to browse"
+      sublabel="Any image format up to 100MB"
+    />
+  );
+
   return (
     <ToolPageLayout tool={tool}>
-      <div className="space-y-6">
-        <FileDropZone
-          accept="image/*"
-          files={file ? [file] : []}
-          onFiles={(files) => setFile(files[0] || null)}
-          onRemove={() => reset()}
-          label="Drop your image here or click to browse"
-          sublabel="Any image format up to 100MB"
-        />
-
-        {file && imageUrl && imageEl && (
-          <>
-            {/* Aspect ratio presets */}
-            <div className="bg-card border border-border rounded-xl p-4 space-y-3">
-              <h3 className="text-sm font-medium text-foreground">Aspect Ratio</h3>
-              <div className="flex flex-wrap gap-2">
-                {PRESETS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setPreset(p.id)}
-                    className={cn(
-                      "px-3 py-1.5 text-xs rounded-lg border transition-colors",
-                      preset === p.id
-                        ? "bg-primary text-primary-foreground border-primary"
-                        : "border-border text-muted-foreground hover:text-foreground hover:border-primary/50"
-                    )}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Crop canvas */}
-            <div className="bg-card border border-border rounded-xl p-4 space-y-3">
-              <h3 className="text-sm font-medium text-foreground">
-                Drag to adjust selection, corners and edges to resize
-              </h3>
-              <div className="flex justify-center">
+      {!(file && imageUrl && imageEl) ? (
+        dropZone
+      ) : (
+        <ToolWorkspace
+          stage={
+            <div className={stage}>
+              <div className="flex w-full justify-center">
                 <canvas
                   ref={canvasRef}
-                  className="rounded-lg touch-none"
+                  aria-label="Crop area"
+                  className="touch-none rounded-[4px]"
                   onMouseDown={onMouseDown}
                   onMouseMove={onMouseMove}
                   onMouseUp={handlePointerUp}
@@ -620,61 +604,54 @@ export default function CropImagePage() {
                   onTouchEnd={handlePointerUp}
                 />
               </div>
-              {naturalCrop && naturalCrop.w > 0 && naturalCrop.h > 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  Selection: {naturalCrop.w} x {naturalCrop.h}px
-                </p>
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  Drag on the image to select an area
-                </p>
-              )}
             </div>
-          </>
-        )}
-
-        {error && (
-          <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-sm">
-            {error}
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            onClick={handleCrop}
-            disabled={isProcessing || !file}
-            size="lg"
-          >
-            {isProcessing ? (
-              <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                Cropping...
-              </>
-            ) : (
-              "Crop"
-            )}
-          </Button>
-
-          {result && (
+          }
+          panel={
             <>
-              <Button onClick={download} variant="outline" size="lg">
-                <Download className="w-4 h-4 mr-2" />
-                Download
-              </Button>
-              <Button onClick={reset} variant="ghost" size="lg">
-                <RotateCcw className="w-4 h-4 mr-2" />
-                Start Over
-              </Button>
+              <PanelGroup label="File">{dropZone}</PanelGroup>
+              <PanelGroup label="Aspect ratio">
+                <div className="grid grid-cols-4 gap-1.5">
+                  {PRESETS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setPreset(p.id)}
+                      aria-pressed={preset === p.id}
+                      className={cn(
+                        "border px-2 py-1.5 font-mono text-[12.5px] transition-colors",
+                        preset === p.id
+                          ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--paper)]"
+                          : "border-[var(--line)] text-[var(--ink-soft)] hover:border-[var(--ink)] hover:text-[var(--ink)]"
+                      )}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </PanelGroup>
+              <PanelGroup label="Selection">
+                <p className="font-mono text-[12.5px] text-[var(--ink)]">
+                  {naturalCrop && naturalCrop.w > 0 && naturalCrop.h > 0
+                    ? `${naturalCrop.w} × ${naturalCrop.h}px`
+                    : "Drag on the image"}
+                </p>
+              </PanelGroup>
+              <ToolActions
+                label="Crop"
+                busyLabel="Cropping..."
+                onRun={handleCrop}
+                busy={isProcessing}
+                error={error}
+                done={!!result}
+                onDownload={download}
+                result={result}
+                resultName={resultFilename}
+                onReset={reset}
+              />
             </>
-          )}
-        </div>
-
-        {result && (
-          <div className="p-3 bg-success/10 border border-success/20 rounded-lg text-success dark:text-success text-sm">
-            Image cropped successfully. Click &quot;Download&quot; to save.
-          </div>
-        )}
-      </div>
+          }
+        />
+      )}
     </ToolPageLayout>
   );
 }

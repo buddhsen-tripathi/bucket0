@@ -1,17 +1,8 @@
 
 import { useState, useCallback, useMemo, useEffect } from "react";
-import {
-  Loader2,
-  Download,
-  RotateCcw,
-  ChevronUp,
-  ChevronDown,
-  X,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/shared/utils";
 import ToolPageLayout from "@/components/pdf-tools/ToolPageLayout";
 import FileDropZone from "@/components/pdf-tools/FileDropZone";
+import { PanelGroup, Segmented, ToolActions, ToolWorkspace } from "@/components/pdf-tools/ToolWorkspace";
 import { PDF_TOOLS } from "@/components/pdf-tools/tool-config";
 import { usePdfTool } from "@/hooks/usePdfTool";
 import { nextMeta } from "@/web/compat/meta";
@@ -77,6 +68,7 @@ export default function JpgToPdfPage() {
     setResult,
     download,
     reset,
+    resultFilename,
   } = usePdfTool({ multiple: true });
 
   const [pageSize, setPageSize] = useState<PageSize>("fit");
@@ -91,20 +83,6 @@ export default function JpgToPdfPage() {
       previewUrls.forEach((url) => URL.revokeObjectURL(url));
     };
   }, [previewUrls]);
-
-  const moveUp = useCallback(
-    (index: number) => {
-      if (index > 0) reorderFiles(index, index - 1);
-    },
-    [reorderFiles]
-  );
-
-  const moveDown = useCallback(
-    (index: number) => {
-      if (index < files.length - 1) reorderFiles(index, index + 1);
-    },
-    [reorderFiles, files.length]
-  );
 
   const handleConvert = useCallback(async () => {
     if (files.length === 0) {
@@ -188,196 +166,74 @@ export default function JpgToPdfPage() {
     }
   }, [files, pageSize, setIsProcessing, setError, setResult]);
 
+  const dropZone = (
+    <FileDropZone
+      accept=".jpg,.jpeg,.png,.webp"
+      multiple
+      maxFiles={50}
+      files={files}
+      onFiles={addFiles}
+      onRemove={removeFile}
+      onMove={reorderFiles}
+      label="Drop your images here or click to browse"
+      sublabel="Up to 50 JPG, PNG or WebP files"
+    />
+  );
+
   return (
     <ToolPageLayout tool={tool}>
-      <div className="space-y-6">
-        {/* File drop zone */}
-        <FileDropZone
-          accept=".jpg,.jpeg,.png,.webp"
-          multiple
-          maxFiles={50}
-          files={files}
-          onFiles={addFiles}
-          onRemove={removeFile}
-          label="Drop your images here or click to browse"
-          sublabel="Up to 50 JPG, PNG, or WebP files (100MB each)"
-        />
-
-        {/* Image previews with reorder controls */}
-        {files.length > 0 && (
-          <div className="bg-card border border-border rounded-xl p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-medium text-foreground">
-                Image Order
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                {files.length} {files.length === 1 ? "image" : "images"} selected
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              {files.map((file, index) => (
-                <div
-                  key={`${file.name}-${file.size}-${index}`}
-                  className="flex items-center gap-3 bg-muted/40 rounded-sm px-3 py-2 hover:bg-muted/60 transition-colors"
-                >
-                  {/* Sequence number */}
-                  <span className="text-xs font-mono text-muted-foreground w-6 text-center shrink-0">
-                    {index + 1}
-                  </span>
-
-                  {/* Image thumbnail */}
-                  <div className="w-12 h-12 rounded-md overflow-hidden bg-muted shrink-0 flex items-center justify-center">
-                    <img
-                      src={previewUrls[index]}
-                      alt={file.name}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-
-                  {/* File name */}
-                  <p className="text-sm font-medium text-foreground truncate flex-1 min-w-0">
-                    {file.name}
-                  </p>
-
-                  {/* Reorder and remove controls */}
-                  <div className="flex items-center gap-1 shrink-0">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8"
-                      onClick={() => moveUp(index)}
-                      disabled={index === 0 || isProcessing}
-                      aria-label={`Move ${file.name} up`}
-                    >
-                      <ChevronUp className="w-4 h-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8"
-                      onClick={() => moveDown(index)}
-                      disabled={index === files.length - 1 || isProcessing}
-                      aria-label={`Move ${file.name} down`}
-                    >
-                      <ChevronDown className="w-4 h-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8"
-                      onClick={() => removeFile(index)}
-                      disabled={isProcessing}
-                      aria-label={`Remove ${file.name}`}
-                    >
-                      <X className="w-4 h-4 text-muted-foreground hover:text-destructive" />
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Page size option */}
-        {files.length > 0 && (
-          <div className="bg-card border border-border rounded-xl p-4 space-y-3">
-            <h3 className="text-sm font-medium text-foreground">Page Size</h3>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setPageSize("fit")}
-                disabled={isProcessing}
-                className={cn(
-                  "flex flex-col items-center gap-1 rounded-lg border p-3 transition-all",
-                  "text-sm hover:border-primary/50",
-                  pageSize === "fit"
-                    ? "border-primary bg-primary/5 ring-1 ring-primary/20"
-                    : "border-border bg-muted/30"
-                )}
-              >
-                <span className="font-medium text-foreground">
-                  Fit to Image
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  Each page matches image size
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPageSize("a4")}
-                disabled={isProcessing}
-                className={cn(
-                  "flex flex-col items-center gap-1 rounded-lg border p-3 transition-all",
-                  "text-sm hover:border-primary/50",
-                  pageSize === "a4"
-                    ? "border-primary bg-primary/5 ring-1 ring-primary/20"
-                    : "border-border bg-muted/30"
-                )}
-              >
-                <span className="font-medium text-foreground">A4</span>
-                <span className="text-xs text-muted-foreground">
-                  Standard 595 x 842pt, centered
-                </span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Error display */}
-        {error && (
-          <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-sm">
-            {error}
-          </div>
-        )}
-
-        {/* Progress display */}
-        {isProcessing && progress && (
-          <div className="p-3 bg-primary/5 border border-primary/20 rounded-lg text-sm text-foreground flex items-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin text-primary shrink-0" />
-            {progress}
-          </div>
-        )}
-
-        {/* Action buttons */}
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            onClick={handleConvert}
-            disabled={isProcessing || files.length === 0}
-            size="lg"
-          >
-            {isProcessing ? (
-              <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                Creating PDF...
-              </>
-            ) : (
-              "Create PDF"
-            )}
-          </Button>
-
-          {result && (
+      {files.length === 0 ? (
+        dropZone
+      ) : (
+        <ToolWorkspace
+          stage={
             <>
-              <Button onClick={download} variant="outline" size="lg">
-                <Download className="w-4 h-4 mr-2" />
-                Download images.pdf
-              </Button>
-              <Button onClick={reset} variant="ghost" size="lg">
-                <RotateCcw className="w-4 h-4 mr-2" />
-                Start Over
-              </Button>
+              <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 xl:grid-cols-5">
+                {files.map((file, index) => (
+                  <figure key={`${file.name}-${file.size}-${index}`} className="space-y-1.5">
+                    <div className="grid aspect-[1/1.414] place-items-center overflow-hidden rounded-[6px] border border-[var(--line)] bg-[var(--paper)] p-1.5">
+                      <img src={previewUrls[index]} alt={file.name} className="max-h-full max-w-full object-contain" />
+                    </div>
+                    <figcaption className="text-center font-mono text-[11px] text-[var(--ink-soft)]">{index + 1}</figcaption>
+                  </figure>
+                ))}
+              </div>
+              {dropZone}
             </>
-          )}
-        </div>
-
-        {/* Success message */}
-        {result && (
-          <div className="p-3 bg-success/10 border border-success/20 rounded-lg text-success dark:text-success text-sm">
-            PDF created successfully from {files.length}{" "}
-            {files.length === 1 ? "image" : "images"}. Click &quot;Download&quot; to save your file.
-          </div>
-        )}
-      </div>
+          }
+          panel={
+            <>
+              <PanelGroup label="Page size">
+                <Segmented
+                  label="Page size"
+                  value={pageSize}
+                  onChange={(size) => {
+                    setPageSize(size);
+                    setResult(null);
+                  }}
+                  options={[
+                    { value: "fit", label: "Fit to image" },
+                    { value: "a4", label: "A4" },
+                  ]}
+                />
+              </PanelGroup>
+              <ToolActions
+                label={`Create PDF from ${files.length} ${files.length === 1 ? "image" : "images"}`}
+                busyLabel={progress ?? "Creating PDF..."}
+                onRun={handleConvert}
+                busy={isProcessing}
+                error={error}
+                done={!!result}
+                onDownload={download}
+                result={result}
+                resultName={resultFilename}
+                onReset={reset}
+                filename="images.pdf"
+              />
+            </>
+          }
+        />
+      )}
     </ToolPageLayout>
   );
 }

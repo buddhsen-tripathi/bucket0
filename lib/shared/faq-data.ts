@@ -8,29 +8,29 @@ export const faqCategories = [
           "Simply go to the dashboard, click 'Add Bucket', and enter your S3 credentials. Your credentials are encrypted at rest and never leave the server.",
       },
       {
-        question: "What's the difference between Free and paid plans?",
+        question: "Can I use my own buckets alongside Bucket0 storage?",
         answer:
-          "Free gives you 5 GB of encrypted storage with file uploads, S3 API access, file sharing, and 1 external bucket connection. Paid plans add more storage, higher bucket and API limits, and teams from Starter onward with no per-seat fees.",
+          "Yes. Every plan can connect buckets from AWS S3, Cloudflare R2, Backblaze, DigitalOcean, Azure or MinIO and browse them next to your Bucket0 storage.",
       },
       {
         question: "Do I pay extra for teams or the S3 API?",
         answer:
-          "No. S3 API, external buckets, and AgentBucket are included with plan-specific limits. Teams start on Starter; members share the owner's storage quota instead of being billed per seat.",
-      },
-      {
-        question: "Can I mix my own buckets with Bucket0 storage?",
-        answer:
-          "Yes! All plans let you connect external S3-compatible buckets alongside Bucket0's managed encrypted storage.",
+          "No. The S3 API, external buckets and AgentBucket are included in every plan, within its limits. Teams start on Starter: members share the owner's storage instead of paying per seat, and Pro and Scale add team chat.",
       },
       {
         question: "What is S3 API access?",
         answer:
-          "S3 API lets you access your Bucket0 storage using standard S3-compatible tools like AWS CLI, SDKs, and apps like Cyberduck. Free plan includes 1 bucket, paid plans get up to 100 buckets.",
+          "S3 API lets you access your Bucket0 storage using standard S3-compatible tools like AWS CLI, SDKs, and apps like Cyberduck.",
       },
       {
         question: "What is AgentBucket+?",
         answer:
           "AgentBucket is storage built for AI agents: they save, list, read, and delete files through a simple API or one-click MCP connector. On paid plans it becomes AgentBucket+, where files are automatically indexed so agents recall them by meaning across sessions, not just by filename.",
+      },
+      {
+        question: "Which agents can use Bucket0?",
+        answer:
+          "Claude, ChatGPT, Cursor and any other client that supports MCP connectors can add https://mcp.bucket0.com/mcp and sign in with your Bucket0 account. For your own agents, create a key in the dashboard and call the REST API.",
       },
     ],
   },
@@ -45,37 +45,17 @@ export const faqCategories = [
       {
         question: "How are my credentials stored?",
         answer:
-          "Your S3 credentials are encrypted at rest using AES-256-GCM before being stored in our database. They are only decrypted server-side when needed for operations.",
+          "Your S3 credentials are encrypted with AES before being stored in our database. They are only decrypted server-side when needed for operations.",
       },
       {
         question: "Is my data encrypted?",
         answer:
-          "Yes. All files stored on Bucket0 are encrypted with AES-256 before being stored. Data in transit is protected with TLS 1.3.",
-      },
-    ],
-  },
-  {
-    title: "Billing & Plans",
-    questions: [
-      {
-        question: "What plans does Bucket0 offer?",
-        answer:
-          "We offer four plans: Free (5 GB, 1 S3 API bucket), Starter ($7/mo or $5/mo annual with 150 GB, 10 buckets), Pro ($19/mo or $15/mo annual with 700 GB, 50 buckets), and Scale ($45/mo or $35/mo annual with 2 TB, 100 buckets).",
+          "Yes. Every file is encrypted with AES before it is stored, and data in transit is protected with TLS.",
       },
       {
-        question: "Are teams included on the free plan?",
+        question: "Can I run Bucket0 myself?",
         answer:
-          "No. Teams start on the Starter plan. When you upgrade, members share your storage quota with no per-seat fees. Pro and Scale plans also include team chat.",
-      },
-      {
-        question: "How do teams work?",
-        answer:
-          "You can create teams and invite members to collaborate on shared files. Team storage comes from the owner's plan quota. There are no per-seat charges. Pro and Scale plans also include team chat.",
-      },
-      {
-        question: "Do you offer annual billing discounts?",
-        answer:
-          "Yes, annual billing saves you roughly 20% compared to monthly billing. You can switch between billing periods at any time.",
+          "Yes. The code is open source under AGPL-3.0 on GitHub and runs on Cloudflare Workers, so you can deploy your own copy.",
       },
     ],
   },

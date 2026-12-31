@@ -1,5 +1,6 @@
 
 import { useState, useEffect } from "react";
+import { useAuth } from "@clerk/react-router";
 import { useSignUp } from "@clerk/react-router/legacy";
 import { useRouter, useSearchParams } from "@/web/compat/navigation";
 import Link from "@/web/compat/link";
@@ -16,6 +17,7 @@ const REDIRECT_URL_KEY = "bucket0_auth_redirect";
 
 export default function SignUpPage() {
   const { isLoaded, signUp, setActive } = useSignUp();
+  const { isLoaded: isAuthLoaded, isSignedIn } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -39,6 +41,13 @@ export default function SignUpPage() {
 
   // Get redirect URL from params (used for invite flow)
   const redirectUrl = searchParams.get("redirect_url") || "/dashboard";
+
+  // If the user is already signed in, skip the form and honor redirect_url.
+  useEffect(() => {
+    if (isAuthLoaded && isSignedIn) {
+      router.replace(redirectUrl);
+    }
+  }, [isAuthLoaded, isSignedIn, redirectUrl, router]);
 
   // Prefill email from URL params and handle OAuth errors
   useEffect(() => {
@@ -173,7 +182,7 @@ export default function SignUpPage() {
     return "Strong";
   };
 
-  if (!isLoaded) {
+  if (!isLoaded || (isAuthLoaded && isSignedIn)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <Loader2 className="w-8 h-8 animate-spin text-primary" />

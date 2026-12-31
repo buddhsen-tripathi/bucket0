@@ -32,7 +32,7 @@ const faqs = [
     },
     {
         q: "Is my data encrypted?",
-        a: "Yes. All files stored on Bucket0 are encrypted with AES-256 before being stored. Encryption keys never leave the server."
+        a: "Yes. Every file is encrypted with AES before it is stored. Encryption keys never leave the server."
     },
     {
         q: "Can I switch plans at any time?",

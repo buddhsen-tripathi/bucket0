@@ -748,6 +748,24 @@ try {
 download();
 ```
 
+### 3.11 usePdfPagePreview
+
+**File:** `hooks/usePdfPagePreview.ts`
+
+**Purpose:** A live preview of one PDF page with a tool's change applied (Watermark PDF, Number Pages). The tool writes its change once as a `PageEditor` `(doc, page, pageIndex, pageCount) => void`. The hook runs that editor on a one-page copy of the chosen page about 150 ms after the settings stop changing, so the preview is exactly what the output will contain. The tool then runs the same editor on every page for the real file.
+
+```typescript
+function usePdfPagePreview(file: File | null, pageIndex: number, edit: PageEditor): {
+  preview: File | null;  // the edited page as a one-page PDF, for PdfPagePreview
+  pageCount: number;     // pages in the source, for the PagePager
+  error: string | null;  // e.g. the encrypted-PDF or Latin-only text message
+}
+```
+
+- `edit` must be memoized (`useCallback`) on the settings it reads; a new `edit` triggers a re-render of the preview.
+- The source is loaded with `loadPdf` (`lib/shared/load-pdf.ts`), which turns an encrypted PDF into a clear error instead of blank pages.
+- Tools also clear a finished result when `edit` changes, so Download never serves output from older settings.
+
 ---
 
 ## 4. Singleton Services

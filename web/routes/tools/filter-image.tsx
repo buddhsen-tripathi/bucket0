@@ -1,9 +1,9 @@
 
 import { useState, useCallback, useRef, useEffect } from "react";
-import { Loader2, Download, RotateCcw } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { RotateCcw } from "lucide-react";
 import ToolPageLayout from "@/components/pdf-tools/ToolPageLayout";
 import FileDropZone from "@/components/pdf-tools/FileDropZone";
+import { PanelGroup, ToolActions, ToolWorkspace, stage } from "@/components/pdf-tools/ToolWorkspace";
 import { IMAGE_TOOLS } from "@/components/pdf-tools/tool-config";
 import { useImageTool } from "@/hooks/useImageTool";
 import { getOutputFormat, exceedsCanvasLimit } from "@/lib/shared/image-format-utils";
@@ -82,6 +82,7 @@ export default function FilterImagePage() {
     setResult,
     download,
     reset,
+    resultFilename,
   } = useImageTool();
 
   const [filters, setFilters] = useState<FilterState>({ ...DEFAULT_FILTERS });
@@ -89,11 +90,13 @@ export default function FilterImagePage() {
 
   const updateFilter = useCallback((key: keyof FilterState, value: number) => {
     setFilters((prev) => ({ ...prev, [key]: value }));
-  }, []);
+    setResult(null);
+  }, [setResult]);
 
   const resetFilters = useCallback(() => {
     setFilters({ ...DEFAULT_FILTERS });
-  }, []);
+    setResult(null);
+  }, [setResult]);
 
   // Live preview on canvas
   useEffect(() => {
@@ -175,132 +178,113 @@ export default function FilterImagePage() {
     setFilters({ ...DEFAULT_FILTERS });
   }, [reset]);
 
+  const dropZone = (
+    <FileDropZone
+      accept="image/*"
+      files={file ? [file] : []}
+      onFiles={(files) => setFile(files[0] || null)}
+      onRemove={() => resetAll()}
+      label="Drop your image here or click to browse"
+      sublabel="Any image format up to 100MB"
+    />
+  );
+
   return (
     <ToolPageLayout tool={tool}>
-      <div className="space-y-6">
-        <FileDropZone
-          accept="image/*"
-          files={file ? [file] : []}
-          onFiles={(files) => setFile(files[0] || null)}
-          onRemove={() => resetAll()}
-          label="Drop your image here or click to browse"
-          sublabel="Any image format up to 100MB"
-        />
-
-        {file && imageUrl && imageEl && (
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
-            {/* Live preview */}
-            <div className="bg-card border border-border rounded-xl p-4">
-              <h3 className="text-sm font-medium text-foreground mb-3">Preview</h3>
-              <div className="flex justify-center">
-                <canvas ref={previewRef} className="rounded-lg" />
+      {!(file && imageUrl && imageEl) ? (
+        dropZone
+      ) : (
+        <ToolWorkspace
+          stage={
+            <div className={stage}>
+              <div className="flex w-full justify-center">
+                <canvas ref={previewRef} className="rounded-[4px]" />
               </div>
             </div>
-
-            {/* Filter controls */}
-            <div className="bg-card border border-border rounded-xl p-4 space-y-4 lg:max-h-[500px] lg:overflow-y-auto">
-              <div className="flex items-center justify-between sticky top-0 bg-card pb-2">
-                <h3 className="text-sm font-medium text-foreground">Filters</h3>
-                <button
-                  type="button"
-                  onClick={resetFilters}
-                  className="text-xs text-muted-foreground hover:text-foreground transition-colors"
-                >
-                  Reset all
-                </button>
-              </div>
-
-              {FILTER_CONTROLS.map((ctrl) => (
-                <div key={ctrl.key} className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs text-muted-foreground">{ctrl.label}</label>
-                    <div className="flex items-center gap-0.5">
-                      <input
-                        type="number"
-                        min={ctrl.min}
-                        max={ctrl.max}
-                        step={ctrl.step}
-                        value={filters[ctrl.key]}
-                        onChange={(e) => {
-                          const val = Math.max(ctrl.min, Math.min(ctrl.max, Number(e.target.value)));
-                          updateFilter(ctrl.key, val);
-                        }}
-                        className="w-14 px-1.5 py-0.5 bg-background border border-border rounded text-xs font-mono text-foreground text-right"
-                      />
-                      <span className="text-xs text-muted-foreground">{ctrl.unit}</span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="range"
-                      min={ctrl.min}
-                      max={ctrl.max}
-                      step={ctrl.step}
-                      value={filters[ctrl.key]}
-                      onChange={(e) => updateFilter(ctrl.key, Number(e.target.value))}
-                      className="flex-1 accent-primary"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => updateFilter(ctrl.key, ctrl.defaultVal)}
-                      className={`text-[10px] px-1.5 py-0.5 rounded border transition-colors ${
-                        filters[ctrl.key] === ctrl.defaultVal
-                          ? "border-transparent text-muted-foreground/50 cursor-default"
-                          : "border-border text-muted-foreground hover:text-foreground"
-                      }`}
-                      disabled={filters[ctrl.key] === ctrl.defaultVal}
-                    >
-                      Reset
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {error && (
-          <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-sm">
-            {error}
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            onClick={handleApply}
-            disabled={isProcessing || !file}
-            size="lg"
-          >
-            {isProcessing ? (
-              <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                Applying...
-              </>
-            ) : (
-              "Apply Filters"
-            )}
-          </Button>
-
-          {result && (
+          }
+          panel={
             <>
-              <Button onClick={download} variant="outline" size="lg">
-                <Download className="w-4 h-4 mr-2" />
-                Download
-              </Button>
-              <Button onClick={resetAll} variant="ghost" size="lg">
-                <RotateCcw className="w-4 h-4 mr-2" />
-                Start Over
-              </Button>
+              <PanelGroup label="File">{dropZone}</PanelGroup>
+              <PanelGroup
+                label="Filters"
+                aside={
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    disabled={isDefault(filters)}
+                    className="text-[12px] text-[var(--ink-soft)] underline underline-offset-2 hover:text-[var(--ink)] disabled:pointer-events-none disabled:opacity-40"
+                  >
+                    Reset all
+                  </button>
+                }
+              >
+                <div className="space-y-3.5">
+                  {FILTER_CONTROLS.map((ctrl) => {
+                    const changed = filters[ctrl.key] !== ctrl.defaultVal;
+                    return (
+                      <div key={ctrl.key} className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <label htmlFor={`filter-${ctrl.key}`} className="text-[13px] text-[var(--ink)]">
+                            {ctrl.label}
+                          </label>
+                          <div className="flex items-center gap-1">
+                            {changed && (
+                              <button
+                                type="button"
+                                onClick={() => updateFilter(ctrl.key, ctrl.defaultVal)}
+                                aria-label={`Reset ${ctrl.label}`}
+                                className="grid size-6 place-items-center text-[var(--ink-soft)] hover:text-[var(--ink)]"
+                              >
+                                <RotateCcw className="size-3" />
+                              </button>
+                            )}
+                            <input
+                              type="number"
+                              min={ctrl.min}
+                              max={ctrl.max}
+                              step={ctrl.step}
+                              value={filters[ctrl.key]}
+                              onChange={(e) => {
+                                const val = Math.max(ctrl.min, Math.min(ctrl.max, Number(e.target.value)));
+                                updateFilter(ctrl.key, val);
+                              }}
+                              aria-label={`${ctrl.label} value`}
+                              className="h-7 w-14 rounded-[3px] border border-[var(--line)] bg-[var(--paper)] px-1.5 text-right font-mono text-[12px] text-[var(--ink)] outline-none focus:border-[var(--ink)]"
+                            />
+                            <span className="w-4 font-mono text-[12px] text-[var(--ink-soft)]">{ctrl.unit}</span>
+                          </div>
+                        </div>
+                        <input
+                          id={`filter-${ctrl.key}`}
+                          type="range"
+                          min={ctrl.min}
+                          max={ctrl.max}
+                          step={ctrl.step}
+                          value={filters[ctrl.key]}
+                          onChange={(e) => updateFilter(ctrl.key, Number(e.target.value))}
+                          className="w-full accent-[var(--ink)]"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </PanelGroup>
+              <ToolActions
+                label="Apply filters"
+                busyLabel="Applying..."
+                onRun={handleApply}
+                busy={isProcessing}
+                error={error}
+                done={!!result}
+                onDownload={download}
+                result={result}
+                resultName={resultFilename}
+                onReset={resetAll}
+              />
             </>
-          )}
-        </div>
-
-        {result && (
-          <div className="p-3 bg-success/10 border border-success/20 rounded-lg text-success dark:text-success text-sm">
-            Filters applied successfully. Click &quot;Download&quot; to save.
-          </div>
-        )}
-      </div>
+          }
+        />
+      )}
     </ToolPageLayout>
   );
 }

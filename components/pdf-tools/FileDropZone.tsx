@@ -1,5 +1,6 @@
 
 import { useCallback, useRef, useState } from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { FileIcon, MultipleCrossCancelIcon, UploadUpIcon } from "@/components/icons";
 import { cn } from "@/lib/shared/utils";
 
@@ -9,6 +10,8 @@ interface FileDropZoneProps {
   files: File[];
   onFiles: (files: File[]) => void;
   onRemove?: (index: number) => void;
+  /** Shows up/down buttons and numbers the files, for tools where order matters. */
+  onMove?: (from: number, to: number) => void;
   maxSizeMb?: number;
   maxFiles?: number;
   label?: string;
@@ -27,6 +30,7 @@ export default function FileDropZone({
   files,
   onFiles,
   onRemove,
+  onMove,
   maxSizeMb = 100,
   maxFiles,
   label,
@@ -150,13 +154,36 @@ export default function FileDropZone({
                 key={`${file.name}-${i}`}
                 className="flex items-center gap-3 rounded-[6px] border border-[var(--line)] bg-[var(--paper-card)] px-3.5 py-2.5"
               >
-                <FileIcon aria-hidden className="size-4 shrink-0 text-[var(--ink-soft)]" />
+                {onMove ? (
+                  <span className="w-4 shrink-0 text-center font-mono text-[11.5px] tabular-nums text-[var(--ink-soft)]">{i + 1}</span>
+                ) : (
+                  <FileIcon aria-hidden className="size-4 shrink-0 text-[var(--ink-soft)]" />
+                )}
                 <p className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-[var(--ink)]">
                   {file.name}
                 </p>
-                <p className="shrink-0 font-mono text-[11.5px] tabular-nums text-[var(--ink-soft)]">
+                <p className={cn("shrink-0 font-mono text-[11.5px] tabular-nums text-[var(--ink-soft)]", onMove && "max-sm:hidden")}>
                   {formatFileSize(file.size)}
                 </p>
+                {onMove &&
+                  ([
+                    [i - 1, ChevronUp, "up"],
+                    [i + 1, ChevronDown, "down"],
+                  ] as const).map(([to, Arrow, dir]) => (
+                    <button
+                      key={dir}
+                      type="button"
+                      disabled={to < 0 || to >= files.length}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onMove(i, to);
+                      }}
+                      aria-label={`Move ${file.name} ${dir}`}
+                      className="grid size-7 shrink-0 place-items-center rounded-[3px] text-[var(--ink-soft)] transition-colors hover:bg-[var(--line)] hover:text-[var(--ink)] disabled:pointer-events-none disabled:opacity-30"
+                    >
+                      <Arrow aria-hidden className="size-4" />
+                    </button>
+                  ))}
                 {onRemove && (
                   <button
                     type="button"

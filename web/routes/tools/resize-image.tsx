@@ -1,9 +1,10 @@
 
 import { useState, useCallback, useEffect } from "react";
-import { Loader2, Download, RotateCcw, Link2, Link2Off } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Link2, Link2Off } from "lucide-react";
 import ToolPageLayout from "@/components/pdf-tools/ToolPageLayout";
 import FileDropZone from "@/components/pdf-tools/FileDropZone";
+import { PanelGroup, Segmented, ToolActions, ToolWorkspace, field, stage } from "@/components/pdf-tools/ToolWorkspace";
+import { cn } from "@/lib/shared/utils";
 import { IMAGE_TOOLS } from "@/components/pdf-tools/tool-config";
 import { useImageTool } from "@/hooks/useImageTool";
 import { getOutputFormat } from "@/lib/shared/image-format-utils";
@@ -27,6 +28,7 @@ export default function ResizeImagePage() {
     setResult,
     download,
     reset,
+    resultFilename,
   } = useImageTool();
 
   const [mode, setMode] = useState<ResizeMode>("pixels");
@@ -55,23 +57,25 @@ export default function ResizeImagePage() {
   const handleWidthChange = useCallback(
     (val: number) => {
       setWidth(val);
+      setResult(null);
       if (lockAspect && imageEl && imageEl.naturalWidth > 0) {
         const ratio = imageEl.naturalHeight / imageEl.naturalWidth;
         setHeight(Math.round(val * ratio));
       }
     },
-    [lockAspect, imageEl]
+    [lockAspect, imageEl, setResult]
   );
 
   const handleHeightChange = useCallback(
     (val: number) => {
       setHeight(val);
+      setResult(null);
       if (lockAspect && imageEl && imageEl.naturalHeight > 0) {
         const ratio = imageEl.naturalWidth / imageEl.naturalHeight;
         setWidth(Math.round(val * ratio));
       }
     },
-    [lockAspect, imageEl]
+    [lockAspect, imageEl, setResult]
   );
 
   const handleResize = useCallback(async () => {
@@ -144,178 +148,128 @@ export default function ResizeImagePage() {
     setPercentage(50);
   }, [reset]);
 
+  const dropZone = (
+    <FileDropZone
+      accept="image/*"
+      files={file ? [file] : []}
+      onFiles={(files) => handleFile(files[0] || null)}
+      onRemove={() => {
+        resetAll();
+      }}
+      label="Drop your image here or click to browse"
+      sublabel="Any image format up to 100MB"
+    />
+  );
+
   return (
     <ToolPageLayout tool={tool}>
-      <div className="space-y-6">
-        <FileDropZone
-          accept="image/*"
-          files={file ? [file] : []}
-          onFiles={(files) => handleFile(files[0] || null)}
-          onRemove={() => { resetAll(); }}
-          label="Drop your image here or click to browse"
-          sublabel="Any image format up to 100MB"
-        />
-
-        {file && imageUrl && imageEl && (
-          <>
-            {/* Preview */}
-            <div className="bg-card border border-border rounded-xl p-4">
-              <h3 className="text-sm font-medium text-foreground mb-3">Original</h3>
-              <div className="flex justify-center">
-                <img
-                  src={imageUrl}
-                  alt="Preview"
-                  className="max-h-64 rounded-lg object-contain"
-                />
-              </div>
-              <p className="text-xs text-muted-foreground text-center mt-2">
-                {imageEl.naturalWidth} x {imageEl.naturalHeight}px
+      {!(file && imageUrl && imageEl) ? (
+        dropZone
+      ) : (
+        <ToolWorkspace
+          stage={
+            <div className={cn(stage, "flex-col gap-3")}>
+              <img src={imageUrl} alt="Preview" className="max-h-[480px] max-w-full rounded-[4px] object-contain" />
+              <p className="font-mono text-[12px] text-[var(--ink-soft)]">
+                {imageEl.naturalWidth} × {imageEl.naturalHeight}px
               </p>
             </div>
-
-            {/* Resize controls */}
-            <div className="bg-card border border-border rounded-xl p-4 space-y-4">
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-medium text-foreground">Resize Mode</h3>
-                <div className="flex gap-2 ml-auto">
-                  <button
-                    type="button"
-                    onClick={() => setMode("pixels")}
-                    className={`px-3 py-1 text-xs rounded-full border transition-colors ${
-                      mode === "pixels"
-                        ? "bg-primary text-primary-foreground border-primary"
-                        : "border-border text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    Pixels
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMode("percentage")}
-                    className={`px-3 py-1 text-xs rounded-full border transition-colors ${
-                      mode === "percentage"
-                        ? "bg-primary text-primary-foreground border-primary"
-                        : "border-border text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    Percentage
-                  </button>
-                </div>
-              </div>
-
-              {mode === "pixels" ? (
-                <div className="flex items-end gap-3">
-                  <div className="flex-1">
-                    <label className="text-xs text-muted-foreground mb-1 block">
-                      Width (px)
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={16384}
-                      value={width}
-                      onChange={(e) => handleWidthChange(Number(e.target.value))}
-                      className="w-full px-3 py-2 bg-background border border-border rounded-lg text-sm text-foreground"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setLockAspect((v) => !v)}
-                    className="p-2 rounded-lg border border-border hover:bg-muted/50 transition-colors mb-0.5"
-                    title={lockAspect ? "Unlock aspect ratio" : "Lock aspect ratio"}
-                  >
-                    {lockAspect ? (
-                      <Link2 className="w-4 h-4 text-primary" />
-                    ) : (
-                      <Link2Off className="w-4 h-4 text-muted-foreground" />
-                    )}
-                  </button>
-                  <div className="flex-1">
-                    <label className="text-xs text-muted-foreground mb-1 block">
-                      Height (px)
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={16384}
-                      value={height}
-                      onChange={(e) => handleHeightChange(Number(e.target.value))}
-                      className="w-full px-3 py-2 bg-background border border-border rounded-lg text-sm text-foreground"
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <div className="flex justify-between">
-                    <span className="text-xs text-muted-foreground">Scale</span>
-                    <span className="text-sm font-mono text-foreground">{percentage}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={10}
-                    max={200}
-                    step={10}
-                    value={percentage}
-                    onChange={(e) => setPercentage(Number(e.target.value))}
-                    className="w-full accent-primary"
-                  />
-                  <div className="flex justify-between text-xs text-muted-foreground px-0.5">
-                    {[10, 30, 50, 70, 90, 110, 130, 150, 170, 190].map((p) => (
-                      <span key={p} className={percentage === p ? "text-foreground font-medium" : ""}>{p}</span>
-                    ))}
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {Math.round(imageEl.naturalWidth * (percentage / 100))} x{" "}
-                    {Math.round(imageEl.naturalHeight * (percentage / 100))}px
-                  </p>
-                </div>
-              )}
-            </div>
-          </>
-        )}
-
-        {error && (
-          <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-sm">
-            {error}
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            onClick={handleResize}
-            disabled={isProcessing || !file}
-            size="lg"
-          >
-            {isProcessing ? (
-              <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                Resizing...
-              </>
-            ) : (
-              "Resize"
-            )}
-          </Button>
-
-          {result && (
+          }
+          panel={
             <>
-              <Button onClick={download} variant="outline" size="lg">
-                <Download className="w-4 h-4 mr-2" />
-                Download
-              </Button>
-              <Button onClick={resetAll} variant="ghost" size="lg">
-                <RotateCcw className="w-4 h-4 mr-2" />
-                Start Over
-              </Button>
+              <PanelGroup label="File">{dropZone}</PanelGroup>
+              <PanelGroup label="New size">
+                <Segmented
+                  label="Resize by"
+                  value={mode}
+                  onChange={(m) => {
+                    setMode(m);
+                    setResult(null);
+                  }}
+                  options={[
+                    { value: "pixels", label: "Pixels" },
+                    { value: "percentage", label: "Percent" },
+                  ]}
+                />
+                {mode === "pixels" ? (
+                  <div className="flex items-end gap-2">
+                    <label className="flex-1 space-y-1 text-[12px] text-[var(--ink-soft)]">
+                      Width
+                      <input
+                        type="number"
+                        min={1}
+                        max={16384}
+                        value={width}
+                        onChange={(e) => handleWidthChange(Number(e.target.value))}
+                        className={field}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setLockAspect((v) => !v)}
+                      aria-pressed={lockAspect}
+                      title={lockAspect ? "Unlock aspect ratio" : "Lock aspect ratio"}
+                      className="grid size-10 shrink-0 place-items-center border border-[var(--line)] hover:border-[var(--ink)]"
+                    >
+                      {lockAspect ? (
+                        <Link2 className="size-4 text-[var(--ink)]" />
+                      ) : (
+                        <Link2Off className="size-4 text-[var(--ink-soft)]" />
+                      )}
+                    </button>
+                    <label className="flex-1 space-y-1 text-[12px] text-[var(--ink-soft)]">
+                      Height
+                      <input
+                        type="number"
+                        min={1}
+                        max={16384}
+                        value={height}
+                        onChange={(e) => handleHeightChange(Number(e.target.value))}
+                        className={field}
+                      />
+                    </label>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <input
+                      type="range"
+                      min={10}
+                      max={200}
+                      step={10}
+                      value={percentage}
+                      onChange={(e) => {
+                        setPercentage(Number(e.target.value));
+                        setResult(null);
+                      }}
+                      aria-label="Scale"
+                      className="w-full accent-[var(--ink)]"
+                    />
+                    <p className="flex justify-between font-mono text-[12px] text-[var(--ink-soft)]">
+                      <span className="text-[var(--ink)]">{percentage}%</span>
+                      <span>
+                        {Math.round(imageEl.naturalWidth * (percentage / 100))} ×{" "}
+                        {Math.round(imageEl.naturalHeight * (percentage / 100))}px
+                      </span>
+                    </p>
+                  </div>
+                )}
+              </PanelGroup>
+              <ToolActions
+                label="Resize"
+                busyLabel="Resizing..."
+                onRun={handleResize}
+                busy={isProcessing}
+                error={error}
+                done={!!result}
+                onDownload={download}
+                result={result}
+                resultName={resultFilename}
+                onReset={resetAll}
+              />
             </>
-          )}
-        </div>
-
-        {result && (
-          <div className="p-3 bg-success/10 border border-success/20 rounded-lg text-success dark:text-success text-sm">
-            Image resized successfully. Click &quot;Download&quot; to save.
-          </div>
-        )}
-      </div>
+          }
+        />
+      )}
     </ToolPageLayout>
   );
 }

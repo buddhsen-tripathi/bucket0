@@ -60,15 +60,13 @@ const plans = [
     name: "Free",
     monthlyPrice: "$0",
     yearlyPrice: "$0",
-    description: "5 GB encrypted storage to get started",
+    description: "For trying it out",
     features: [
       "5 GB encrypted storage",
-      "File uploads",
       "1 external bucket connection",
       "S3 API access (1 bucket)",
       "AgentBucket for AI agents",
       "File sharing links",
-      "Encrypted by default",
     ],
   },
   {
@@ -76,15 +74,15 @@ const plans = [
     name: "Starter",
     monthlyPrice: "$7",
     yearlyPrice: "$5",
-    description: "150 GB with teams and higher limits",
+    description: "For side projects and small teams",
     features: [
+      "Everything in Free",
       "150 GB encrypted storage",
       "10 external bucket connections",
       "S3 API access (10 buckets)",
       "AgentBucket+ semantic memory",
       "1 team, 3 members, no seat fees",
       "Activity logs (30-day retention)",
-      "Everything in Free",
     ],
   },
   {
@@ -92,18 +90,17 @@ const plans = [
     name: "Pro",
     monthlyPrice: "$19",
     yearlyPrice: "$15",
-    description: "700 GB for power users and teams",
+    description: "For daily work and larger teams",
     highlighted: true,
     features: [
+      "Everything in Starter",
       "700 GB encrypted storage",
       "25 external bucket connections",
       "S3 API access (50 buckets)",
-      "AgentBucket+ semantic memory",
       "1 team, 5 members, no seat fees",
       "Team chat",
       "Activity logs (90-day retention)",
       "Priority support",
-      "Everything in Starter",
     ],
   },
   {
@@ -111,17 +108,14 @@ const plans = [
     name: "Scale",
     monthlyPrice: "$45",
     yearlyPrice: "$35",
-    description: "2 TB for heavy storage needs",
+    description: "For heavy storage and several teams",
     features: [
+      "Everything in Pro",
       "2 TB encrypted storage",
       "100 external bucket connections",
       "S3 API access (100 buckets)",
-      "AgentBucket+ semantic memory",
       "2 teams, 10 members each, no seat fees",
-      "Team chat",
       "Activity logs (180-day retention)",
-      "Priority support",
-      "Everything in Pro",
     ],
   },
 ];
@@ -194,8 +188,8 @@ export const Pricing = ({ className, asPage = false }: { className?: string; asP
     <section id="pricing" aria-labelledby="pricing-heading" className={cn(container, "scroll-mt-20 pt-24 md:pt-32", className)}>
       <SectionHead id="pricing-heading" label="Pricing" title="Start with 5 GB free" as={asPage ? "h1" : "h2"}>
         <p>
-          Every plan includes the drive, the S3 API, your own buckets and AgentBucket. Paid plans add memory search, teams
-          and more room.
+          Every plan comes with the drive, the S3 API, your own buckets and AgentBucket. Upgrade for more storage, memory
+          search and teams without per-seat fees.
         </p>
       </SectionHead>
 

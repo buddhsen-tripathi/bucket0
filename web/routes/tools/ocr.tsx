@@ -1,9 +1,12 @@
 
 import { useCallback, useEffect, useState } from "react";
-import { Download, Loader2, RotateCcw, Check } from "lucide-react";
+import { RotateCcw, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import ToolPageLayout from "@/components/pdf-tools/ToolPageLayout";
 import FileDropZone from "@/components/pdf-tools/FileDropZone";
+import PdfPagePreview from "@/components/pdf-tools/PdfPagePreview";
+import { PanelGroup, ToolActions, ToolWorkspace, stage } from "@/components/pdf-tools/ToolWorkspace";
+import { cn } from "@/lib/shared/utils";
 import { PDF_TOOLS } from "@/components/pdf-tools/tool-config";
 import { usePdfTool } from "@/hooks/usePdfTool";
 import { nextMeta } from "@/web/compat/meta";
@@ -46,10 +49,18 @@ export default function OcrPdfPage() {
     let cancelled = false;
 
     async function loadPageCount() {
-      const { PDFDocument } = await import("pdf-lib");
-      const src = await PDFDocument.load(await file.arrayBuffer(), {
-        ignoreEncryption: true,
-      });
+      const { loadPdf, ENCRYPTED_PDF_MESSAGE } = await import("@/lib/shared/load-pdf");
+      let src;
+      try {
+        src = await loadPdf(file);
+      } catch (err) {
+        if (!(err instanceof Error && err.message === ENCRYPTED_PDF_MESSAGE)) throw err;
+        if (!cancelled) {
+          setError(err.message);
+          removeFile(0);
+        }
+        return;
+      }
       const count = src.getPageCount();
       if (cancelled) return;
 
@@ -170,12 +181,12 @@ export default function OcrPdfPage() {
 
     try {
       const { PDFDocument, rgb, StandardFonts } = await import("pdf-lib");
-      const pdfLibBuffer = await file.arrayBuffer();
-      const srcPdfLib = await PDFDocument.load(pdfLibBuffer, {
-        ignoreEncryption: true,
-      });
+      const { loadPdf } = await import("@/lib/shared/load-pdf");
+      const srcPdfLib = await loadPdf(file);
       const outPdf = await PDFDocument.create();
       const hiddenFont = await outPdf.embedFont(StandardFonts.Helvetica);
+      // Helvetica only encodes WinAnsi (Latin) characters; drawText throws on anything else.
+      const encodable = new Set(hiddenFont.getCharacterSet());
 
       for (const page of extractedPages) {
         const imageBytes = await page.imageBlob.arrayBuffer();
@@ -191,8 +202,12 @@ export default function OcrPdfPage() {
           height: size.height,
         });
 
-        if (page.text.length > 0) {
-          outPage.drawText(page.text.slice(0, 40000), {
+        // Characters the font can't encode are left out of the hidden search layer.
+        const hiddenText = Array.from(page.text.slice(0, 40000))
+          .filter((c) => /[\n\r\f\t]/.test(c) || encodable.has(c.codePointAt(0)!))
+          .join("");
+        if (hiddenText.trim().length > 0) {
+          outPage.drawText(hiddenText, {
             x: 2,
             y: size.height - 2,
             size: 1.5,
@@ -222,157 +237,129 @@ export default function OcrPdfPage() {
     }
   }, [file, extractedPages, setError, setIsProcessing, setResult]);
 
+  const dropZone = (
+    <FileDropZone
+      accept=".pdf"
+      multiple={false}
+      files={files}
+      onFiles={addFiles}
+      onRemove={() => removeFile(0)}
+      label="Drop your PDF here or click to browse"
+    />
+  );
+
+  const showText = (previewMode || !!result) && extractedPages.length > 0;
+
   return (
     <ToolPageLayout tool={tool}>
-      <div className="space-y-6">
-        {!previewMode ? (
-          <>
-            <FileDropZone
-              accept=".pdf"
-              multiple={false}
-              files={files}
-              onFiles={addFiles}
-              onRemove={() => removeFile(0)}
-              label="Drop your PDF here or click to browse"
-              sublabel="Single PDF up to 100MB"
-            />
-
-            {file && (
-              <div className="bg-card border border-border rounded-xl p-4 space-y-3">
-                <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <h3 className="text-sm font-medium text-foreground">OCR Settings</h3>
-                  {pageCount > 0 && (
-                    <span className="text-xs text-muted-foreground">
-                      {pageCount} {pageCount === 1 ? "page" : "pages"}
-                    </span>
-                  )}
-                </div>
-
-                <p className="text-xs text-muted-foreground">
-                  OCR runs locally in your browser and currently uses English recognition. The output
-                  preserves page visuals and adds searchable text.
-                </p>
-
-                {(isProcessing || progressValue > 0) && (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-xs text-muted-foreground">
-                      <span>{progressLabel}</span>
-                      <span>{progressValue}%</span>
-                    </div>
-                    <div className="h-2 rounded-full bg-muted overflow-hidden">
-                      <div
-                        className="h-full bg-primary transition-all duration-200"
-                        style={{ width: `${progressValue}%` }}
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {error && (
-              <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-sm">
-                {error}
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-3">
-              <Button onClick={handleOcr} disabled={!file || isProcessing} size="lg">
-                {isProcessing ? (
-                  <>
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    Running OCR...
-                  </>
-                ) : (
-                  "Run OCR"
-                )}
-              </Button>
-
-              <Button
-                onClick={() => {
-                  reset();
-                  setProgressLabel("Idle");
-                  setProgressValue(0);
-                  setPageCount(0);
-                }}
-                variant="ghost"
-                size="lg"
-              >
-                <RotateCcw className="w-4 h-4 mr-2" />
-                Reset
-              </Button>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="bg-card border border-border rounded-xl p-6 space-y-4">
-              <h2 className="text-lg font-semibold text-foreground">Review Extracted Text</h2>
-              <p className="text-sm text-muted-foreground">
-                Check the extracted text below. You can select and copy any text before finalizing the PDF.
-              </p>
-
-              <div className="space-y-4 max-h-96 overflow-y-auto bg-background rounded-lg p-4 border border-border">
+      {!file ? (
+        <>
+          {error && (
+            <p role="alert" className="mb-4 rounded-[6px] border border-destructive/25 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
+              {error}
+            </p>
+          )}
+          {dropZone}
+        </>
+      ) : (
+        <ToolWorkspace
+          stage={
+            showText ? (
+              <div className="max-h-[640px] space-y-5 overflow-y-auto rounded-[10px] border border-[var(--line)] bg-[var(--paper)] p-4 sm:p-6">
                 {extractedPages.map((page) => (
                   <div key={page.pageNum} className="space-y-2">
-                    <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                    <h3 className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--ink-soft)]">
                       Page {page.pageNum}
                     </h3>
-                    <div className="bg-muted/50 rounded p-3 text-sm text-foreground leading-relaxed select-text">
-                      {page.text || (
-                        <span className="text-muted-foreground italic">No text detected on this page</span>
-                      )}
-                    </div>
+                    <p className="select-text whitespace-pre-wrap text-[14px] leading-relaxed text-[var(--ink)]">
+                      {page.text || <span className="text-[var(--ink-soft)] italic">No text found</span>}
+                    </p>
                   </div>
                 ))}
               </div>
-
-              <div className="flex flex-wrap items-center gap-3 pt-4">
-                <Button onClick={handleFinalize} disabled={isProcessing} size="lg">
-                  {isProcessing ? (
-                    <>
-                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                      Creating PDF...
-                    </>
-                  ) : (
-                    <>
-                      <Check className="w-4 h-4 mr-2" />
-                      Finalize PDF
-                    </>
-                  )}
-                </Button>
-
-                <Button
-                  onClick={() => {
-                    setPreviewMode(false);
-                    setExtractedPages([]);
-                    setProgressValue(0);
-                    setProgressLabel("Idle");
-                  }}
-                  variant="outline"
-                  size="lg"
-                  disabled={isProcessing}
-                >
-                  <RotateCcw className="w-4 h-4 mr-2" />
-                  Back
-                </Button>
+            ) : (
+              <div className={cn(stage, "flex-col gap-3")}>
+                <PdfPagePreview file={file} pageNumber={1} width={600} className="max-w-full [&_canvas]:h-auto [&_canvas]:max-w-full" />
+                {pageCount > 0 && (
+                  <p className="font-mono text-[12px] text-[var(--ink-soft)]">
+                    {pageCount} {pageCount === 1 ? "page" : "pages"}
+                  </p>
+                )}
               </div>
-            </div>
-          </>
-        )}
-
-        {result && (
-          <div className="bg-card border border-border rounded-xl p-4 flex items-center justify-between flex-wrap gap-3">
-            <div className="flex-1">
-              <p className="text-sm font-medium text-foreground">PDF Ready</p>
-              <p className="text-xs text-muted-foreground">{resultFilename}</p>
-            </div>
-            <Button onClick={download} size="lg">
-              <Download className="w-4 h-4 mr-2" />
-              Download
-            </Button>
-          </div>
-        )}
-      </div>
+            )
+          }
+          panel={
+            <>
+              <PanelGroup label="File">{dropZone}</PanelGroup>
+              {isProcessing || (progressValue > 0 && !result && !previewMode) ? (
+                <PanelGroup label="Progress" aside={<span className="font-mono text-[12px] text-[var(--ink)]">{progressValue}%</span>}>
+                  <div className="h-1 overflow-hidden rounded-full bg-[var(--line)]">
+                    <div className="h-full bg-[var(--ink)] transition-all duration-200" style={{ width: `${progressValue}%` }} />
+                  </div>
+                  <p className="text-[12px] text-[var(--ink-soft)]">{progressLabel}</p>
+                </PanelGroup>
+              ) : (
+                !previewMode && !result && <p className="text-[12px] text-[var(--ink-soft)]">Recognises English text.</p>
+              )}
+              {previewMode ? (
+                <div className="space-y-2.5">
+                  <ToolActions
+                    label={
+                      <>
+                        <Check className="mr-2 size-4" />
+                        Create searchable PDF
+                      </>
+                    }
+                    busyLabel="Creating PDF..."
+                    onRun={handleFinalize}
+                    busy={isProcessing}
+                    error={error}
+                    done={false}
+                    onDownload={download}
+                    result={result}
+                    resultName={resultFilename}
+                    onReset={reset}
+                  />
+                  <Button
+                    onClick={() => {
+                      setPreviewMode(false);
+                      setExtractedPages([]);
+                      setProgressValue(0);
+                      setProgressLabel("Idle");
+                    }}
+                    variant="ghost"
+                    size="lg"
+                    disabled={isProcessing}
+                    className="w-full"
+                  >
+                    <RotateCcw className="mr-2 size-4" />
+                    Back
+                  </Button>
+                </div>
+              ) : (
+                <ToolActions
+                  label="Run OCR"
+                  busyLabel="Running OCR..."
+                  onRun={handleOcr}
+                  busy={isProcessing}
+                  error={error}
+                  done={!!result}
+                  onDownload={download}
+                  result={result}
+                  resultName={resultFilename}
+                  onReset={() => {
+                    reset();
+                    setProgressLabel("Idle");
+                    setProgressValue(0);
+                    setPageCount(0);
+                  }}
+                  filename={resultFilename}
+                />
+              )}
+            </>
+          }
+        />
+      )}
     </ToolPageLayout>
   );
 }

@@ -143,7 +143,17 @@ export default function Footer() {
             </div>
             <div className={container}>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--line)] py-6 text-[13px] text-[var(--ink-soft)]">
-                    <span>© {new Date().getFullYear()} Bucket0</span>
+                    <span>
+                        © {new Date().getFullYear()} Bucket0 · Built by{" "}
+                        <a
+                            href="https://buddhsentripathi.com"
+                            target="_blank"
+                            rel="noopener"
+                            className="text-[var(--ink)] transition-colors hover:text-[var(--violet)]"
+                        >
+                            Buddhsen Tripathi
+                        </a>
+                    </span>
                     <span className="font-mono text-[12px]">Open source under AGPL-3.0</span>
                 </div>
             </div>

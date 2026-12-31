@@ -1,9 +1,6 @@
 
-import { useState, useCallback, useRef, useEffect } from "react";
+import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import {
-  Loader2,
-  Download,
-  RotateCcw,
   PenLine,
   Type,
   Upload,
@@ -15,6 +12,8 @@ import {
 import { Button } from "@/components/ui/button";
 import ToolPageLayout from "@/components/pdf-tools/ToolPageLayout";
 import FileDropZone from "@/components/pdf-tools/FileDropZone";
+import PdfPagePreview from "@/components/pdf-tools/PdfPagePreview";
+import { PanelGroup, Segmented, ToolActions, ToolWorkspace, field, stage } from "@/components/pdf-tools/ToolWorkspace";
 import { PDF_TOOLS } from "@/components/pdf-tools/tool-config";
 import { usePdfTool } from "@/hooks/usePdfTool";
 import { cn } from "@/lib/shared/utils";
@@ -36,21 +35,34 @@ const METHOD_LABELS = {
   upload: "Upload",
 } as const;
 
+/** Raster formats every browser decodes; SVG is left out because it may have no size to draw at. */
+const SIGNATURE_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+
 // ---------------------------------------------------------------------------
-// SignaturePlacement - renders a PDF page, click to place, drag to reposition
+// SignaturePlacement - renders a PDF page, click to place, drag to move, drag the corner to resize
 // ---------------------------------------------------------------------------
+
+/** Signature width in PDF points at size 100%: the image's own width, capped at 200pt. */
+const baseSignatureWidth = (imageWidth: number) => Math.min(200, imageWidth);
+const MIN_SIGNATURE_SCALE = 0.4;
+const MAX_SIGNATURE_SCALE = 2.5;
+
 function SignaturePlacement({
   file,
   pageNumber,
   signatureUrl,
   position,
   onPositionChange,
+  scale,
+  onScaleChange,
 }: {
   file: File;
   pageNumber: number;
   signatureUrl: string;
   position: { x: number; y: number } | null;
   onPositionChange: (pos: { x: number; y: number }) => void;
+  scale: number;
+  onScaleChange: (scale: number) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -128,9 +140,37 @@ function SignaturePlacement({
       const canvasY = (e.clientY - rect.top) * displayScaleY;
       const scaleX = pdfDimensions.width / canvas.width;
       const scaleY = pdfDimensions.height / canvas.height;
-      onPositionChange({ x: canvasX * scaleX, y: canvasY * scaleY });
+      // Centre the signature on the click rather than hanging it from its top-left corner.
+      const sigW = sigImg ? baseSignatureWidth(sigImg.width) * scale : 0;
+      const sigH = sigImg ? (sigW / sigImg.width) * sigImg.height : 0;
+      onPositionChange({ x: canvasX * scaleX - sigW / 2, y: canvasY * scaleY - sigH / 2 });
     },
-    [pdfDimensions, onPositionChange]
+    [pdfDimensions, onPositionChange, sigImg, scale]
+  );
+
+  // Drag the corner handle to resize; the top-left corner stays put.
+  const handleResizeStart = useCallback(
+    (e: React.PointerEvent<HTMLSpanElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const canvas = canvasRef.current;
+      if (!canvas || !pdfDimensions || !position || !sigImg) return;
+
+      const handleMove = (ev: PointerEvent) => {
+        const cr = canvas.getBoundingClientRect();
+        const toPdf = pdfDimensions.width / cr.width;
+        const widthPdf = (ev.clientX - cr.left) * toPdf - position.x;
+        const next = widthPdf / baseSignatureWidth(sigImg.width);
+        onScaleChange(Math.min(MAX_SIGNATURE_SCALE, Math.max(MIN_SIGNATURE_SCALE, next)));
+      };
+      const handleUp = () => {
+        window.removeEventListener("pointermove", handleMove);
+        window.removeEventListener("pointerup", handleUp);
+      };
+      window.addEventListener("pointermove", handleMove);
+      window.addEventListener("pointerup", handleUp);
+    },
+    [pdfDimensions, position, sigImg, onScaleChange]
   );
 
   // Start dragging the signature overlay
@@ -191,7 +231,7 @@ function SignaturePlacement({
     const cY = (position.y / pdfDimensions.height) * canvasSize.height;
     const displayScaleX = rect.width / canvasSize.width;
     const displayScaleY = rect.height / canvasSize.height;
-    const sigPdfWidth = Math.min(200, sigImg.width);
+    const sigPdfWidth = baseSignatureWidth(sigImg.width) * scale;
     const sigPdfHeight = (sigPdfWidth / sigImg.width) * sigImg.height;
     const sigDisplayW =
       (sigPdfWidth / pdfDimensions.width) * canvasSize.width * displayScaleX;
@@ -208,30 +248,35 @@ function SignaturePlacement({
   })();
 
   return (
-    <div ref={containerRef} className="relative inline-block">
+    <div ref={containerRef} className="relative w-full min-w-0" style={{ maxWidth: CANVAS_WIDTH }}>
       <canvas
         ref={canvasRef}
         onClick={handleCanvasClick}
-        className="rounded-lg shadow-sm cursor-crosshair max-w-full"
-        style={{ maxWidth: CANVAS_WIDTH }}
+        className="block h-auto w-full cursor-crosshair rounded-lg shadow-sm"
       />
       {overlayStyle && (
-        <img
-          src={signatureUrl}
-          alt="Signature"
-          draggable={false}
-          className={cn(
-            "absolute select-none touch-none",
-            isDragging ? "cursor-grabbing" : "cursor-grab"
-          )}
+        <div
+          className="absolute outline-1 outline-dashed outline-[var(--violet)]"
           style={{
             left: overlayStyle.left,
             top: overlayStyle.top,
             width: overlayStyle.width,
             height: overlayStyle.height,
           }}
-          onPointerDown={handleDragStart}
-        />
+        >
+          <img
+            src={signatureUrl}
+            alt="Signature"
+            draggable={false}
+            className={cn("size-full select-none touch-none", isDragging ? "cursor-grabbing" : "cursor-grab")}
+            onPointerDown={handleDragStart}
+          />
+          <span
+            aria-hidden
+            onPointerDown={handleResizeStart}
+            className="absolute -right-1.5 -bottom-1.5 size-3 cursor-nwse-resize touch-none border border-[var(--violet)] bg-[var(--paper)]"
+          />
+        </div>
       )}
     </div>
   );
@@ -283,6 +328,7 @@ export default function SignPage() {
     x: number;
     y: number;
   } | null>(null);
+  const [signatureScale, setSignatureScale] = useState(1);
 
   // ---------------------------------------------------------------------------
   // Get page count when file changes
@@ -298,24 +344,28 @@ export default function SignPage() {
     }
     let cancelled = false;
     async function loadPageCount() {
+      const { loadPdf, ENCRYPTED_PDF_MESSAGE } = await import("@/lib/shared/load-pdf");
       try {
-        const { PDFDocument } = await import("pdf-lib");
-        const buf = await file!.arrayBuffer();
-        const pdfDoc = await PDFDocument.load(buf, { ignoreEncryption: true });
+        const pdfDoc = await loadPdf(file!);
         if (!cancelled) {
           setPageCount(pdfDoc.getPageCount());
           setSelectedPage(1);
           setSignaturePosition(null);
         }
-      } catch {
-        if (!cancelled) setPageCount(0);
+      } catch (err) {
+        if (cancelled) return;
+        setPageCount(0);
+        if (err instanceof Error && err.message === ENCRYPTED_PDF_MESSAGE) {
+          setError(err.message);
+          removeFile(0);
+        }
       }
     }
     loadPageCount();
     return () => {
       cancelled = true;
     };
-  }, [file]);
+  }, [file, removeFile, setError]);
 
   // ---------------------------------------------------------------------------
   // Set up drawing canvas context
@@ -415,11 +465,30 @@ export default function SignPage() {
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const f = e.target.files?.[0];
       if (!f) return;
-      const reader = new FileReader();
-      reader.onload = () => setUploadedSig(reader.result as string);
-      reader.readAsDataURL(f);
+      setUploadedSig(null);
+      if (!SIGNATURE_IMAGE_TYPES.includes(f.type)) {
+        setError("Upload the signature as a PNG, JPG, WebP or GIF image.");
+        return;
+      }
+      setError(null);
+      // Redraw as PNG so any browser-readable format embeds in the PDF and keeps its transparency.
+      const url = URL.createObjectURL(f);
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        canvas.getContext("2d")!.drawImage(img, 0, 0);
+        setUploadedSig(canvas.toDataURL("image/png"));
+        URL.revokeObjectURL(url);
+      };
+      img.onerror = () => {
+        setError("Could not read this image. Try a PNG or JPG.");
+        URL.revokeObjectURL(url);
+      };
+      img.src = url;
     },
-    []
+    [setError]
   );
 
   // ---------------------------------------------------------------------------
@@ -466,9 +535,8 @@ export default function SignPage() {
     setError(null);
 
     try {
-      const { PDFDocument } = await import("pdf-lib");
-      const buf = await file.arrayBuffer();
-      const pdfDoc = await PDFDocument.load(buf, { ignoreEncryption: true });
+      const { loadPdf } = await import("@/lib/shared/load-pdf");
+      const pdfDoc = await loadPdf(file);
 
       // Convert data URL to Uint8Array
       const base64 = sigDataUrl.split(",")[1];
@@ -477,16 +545,11 @@ export default function SignPage() {
       for (let i = 0; i < binaryStr.length; i++)
         bytes[i] = binaryStr.charCodeAt(i);
 
-      // Embed the image
-      let sigImage;
-      if (sigDataUrl.includes("image/png")) {
-        sigImage = await pdfDoc.embedPng(bytes);
-      } else {
-        sigImage = await pdfDoc.embedJpg(bytes);
-      }
+      // Every signature method produces a PNG
+      const sigImage = await pdfDoc.embedPng(bytes);
 
-      // Scale signature to reasonable size (max 200pt wide)
-      const sigWidth = Math.min(200, sigImage.width);
+      // The size chosen on the page: 100% is the image's width capped at 200pt
+      const sigWidth = baseSignatureWidth(sigImage.width) * signatureScale;
       const sigHeight = (sigWidth / sigImage.width) * sigImage.height;
 
       const page = pdfDoc.getPages()[selectedPage - 1];
@@ -522,6 +585,7 @@ export default function SignPage() {
     file,
     signatureDataUrl,
     signaturePosition,
+    signatureScale,
     selectedPage,
     setIsProcessing,
     setError,
@@ -539,343 +603,245 @@ export default function SignPage() {
   const canApplySignature =
     signatureConfirmed && signatureDataUrl && signaturePosition && !isProcessing;
 
+  const goToPage = (page: number) => {
+    setSelectedPage(Math.min(pageCount, Math.max(1, page)));
+    setSignaturePosition(null);
+  };
+
+  const signedFile = useMemo(
+    () => (result ? new File([result], resultFilename, { type: "application/pdf" }) : null),
+    [result, resultFilename]
+  );
+
+  const signatureEditor = signatureConfirmed && signatureDataUrl ? (
+    <div className="rounded-[6px] border border-[var(--line)] bg-white p-3">
+      <img src={signatureDataUrl} alt="Your signature" className="h-12 object-contain" />
+    </div>
+  ) : (
+    <div className="space-y-3">
+      <Segmented
+        label="Signature method"
+        value={method}
+        onChange={setMethod}
+        options={(["draw", "type", "upload"] as const).map((m) => {
+          const Icon = METHOD_ICONS[m];
+          return {
+            value: m,
+            label: (
+              <>
+                <Icon className="size-3.5" />
+                {METHOD_LABELS[m]}
+              </>
+            ),
+          };
+        })}
+      />
+
+      {method === "draw" && (
+        <div className="relative rounded-[6px] border border-[var(--line)] bg-white">
+          <canvas
+            ref={sigCanvasRef}
+            width={400}
+            height={200}
+            aria-label="Draw your signature"
+            className="w-full cursor-crosshair touch-none rounded-[6px]"
+            onMouseDown={startDrawing}
+            onMouseMove={draw}
+            onMouseUp={stopDrawing}
+            onMouseLeave={stopDrawing}
+            onTouchStart={startDrawing}
+            onTouchMove={draw}
+            onTouchEnd={stopDrawing}
+          />
+          {hasDrawn && (
+            <button
+              type="button"
+              onClick={clearSignature}
+              aria-label="Clear signature"
+              className="absolute top-1.5 right-1.5 grid size-7 place-items-center text-neutral-500 hover:text-neutral-900"
+            >
+              <X className="size-4" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {method === "type" && (
+        <>
+          <input
+            type="text"
+            value={typedName}
+            onChange={(e) => setTypedName(e.target.value)}
+            placeholder="Your name"
+            className={field}
+          />
+          {typedName.trim() && (
+            <div className="rounded-[6px] border border-[var(--line)] bg-white p-3">
+              <p
+                className="truncate text-4xl text-black"
+                style={{ fontFamily: "'Brush Script MT', 'Segoe Script', 'Dancing Script', cursive" }}
+              >
+                {typedName}
+              </p>
+            </div>
+          )}
+        </>
+      )}
+
+      {method === "upload" && (
+        <>
+          <input
+            type="file"
+            accept={SIGNATURE_IMAGE_TYPES.join(",")}
+            onChange={handleSigUpload}
+            className="w-full text-[13px] text-[var(--ink-soft)] file:mr-3 file:cursor-pointer file:rounded-[3px] file:border file:border-[var(--ink)] file:bg-transparent file:px-3 file:py-1.5 file:text-[13px] file:font-medium file:text-[var(--ink)]"
+          />
+          {uploadedSig && (
+            <div className="rounded-[6px] border border-[var(--line)] bg-white p-3">
+              <img src={uploadedSig} alt="Uploaded signature" className="max-h-24 object-contain" />
+            </div>
+          )}
+        </>
+      )}
+
+      <Button onClick={confirmSignature} disabled={!canConfirmSignature} variant="outline" className="w-full">
+        <Check className="mr-2 size-4" />
+        Use this signature
+      </Button>
+    </div>
+  );
+
   return (
     <ToolPageLayout tool={tool}>
-      <div className="space-y-6">
-        {/* File drop zone - hidden when result is shown */}
-        {!result && (
-          <FileDropZone
-            accept=".pdf"
-            files={files}
-            onFiles={addFiles}
-            onRemove={removeFile}
-            label="Drop your PDF here or click to browse"
-            sublabel="Select a PDF to sign"
-          />
-        )}
-
-        {/* Step 1: Create Signature */}
-        {file && !result && (
-          <div className="bg-card border border-border rounded-xl p-6 space-y-5">
-            <div className="flex items-center gap-3">
-              <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center">
-                1
-              </span>
-              <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider">
-                Create Signature
-              </h3>
-              {signatureConfirmed && (
-                <span className="ml-auto flex items-center gap-1 text-xs text-success dark:text-success font-medium">
-                  <Check className="w-3.5 h-3.5" />
-                  Confirmed
-                </span>
-              )}
-            </div>
-
-            {/* Method tabs */}
-            {!signatureConfirmed && (
-              <>
-                <div className="flex gap-2">
-                  {(["draw", "type", "upload"] as const).map((m) => {
-                    const Icon = METHOD_ICONS[m];
-                    return (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => setMethod(m)}
-                        className={cn(
-                          "flex-1 px-4 py-2.5 rounded-lg border text-sm font-medium transition-all flex items-center justify-center gap-2",
-                          method === m
-                            ? "bg-primary/10 border-primary text-foreground ring-2 ring-primary/30"
-                            : "bg-background border-border text-muted-foreground hover:bg-muted"
-                        )}
-                      >
-                        <Icon className="w-4 h-4" />
-                        {METHOD_LABELS[m]}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Draw tab content */}
-                {method === "draw" && (
-                  <div className="space-y-3">
-                    <div className="border border-border rounded-lg p-4 bg-white">
-                      <canvas
-                        ref={sigCanvasRef}
-                        width={400}
-                        height={200}
-                        className="w-full rounded-lg cursor-crosshair touch-none"
-                        style={{ maxWidth: 400 }}
-                        onMouseDown={startDrawing}
-                        onMouseMove={draw}
-                        onMouseUp={stopDrawing}
-                        onMouseLeave={stopDrawing}
-                        onTouchStart={startDrawing}
-                        onTouchMove={draw}
-                        onTouchEnd={stopDrawing}
-                      />
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs text-muted-foreground">
-                        Draw your signature above
-                      </p>
-                      {hasDrawn && (
-                        <button
-                          type="button"
-                          onClick={clearSignature}
-                          className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                          Clear
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Type tab content */}
-                {method === "type" && (
-                  <div className="space-y-3">
-                    <input
-                      type="text"
-                      value={typedName}
-                      onChange={(e) => setTypedName(e.target.value)}
-                      placeholder="Type your name"
-                      className="w-full h-10 px-3 bg-background border border-border rounded-md text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none"
-                    />
-                    {typedName.trim() && (
-                      <div className="border border-border rounded-lg p-4 bg-white">
-                        <p
-                          className="text-4xl text-black truncate"
-                          style={{
-                            fontFamily:
-                              "'Brush Script MT', 'Segoe Script', 'Dancing Script', cursive",
-                          }}
-                        >
-                          {typedName}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Upload tab content */}
-                {method === "upload" && (
-                  <div className="space-y-3">
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleSigUpload}
-                      className="w-full text-sm text-muted-foreground file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border file:border-border file:text-sm file:font-medium file:bg-background file:text-foreground hover:file:bg-muted file:cursor-pointer file:transition-colors"
-                    />
-                    {uploadedSig && (
-                      <div className="border border-border rounded-lg p-4 bg-white">
-                        <img
-                          src={uploadedSig}
-                          alt="Uploaded signature"
-                          className="max-h-24 object-contain"
-                        />
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Confirm button */}
-                <Button
-                  onClick={confirmSignature}
-                  disabled={!canConfirmSignature}
-                  size="sm"
-                  className="w-full sm:w-auto"
-                >
-                  <Check className="w-4 h-4 mr-2" />
-                  Use This Signature
-                </Button>
-              </>
-            )}
-
-            {/* Confirmed state: show small preview with edit button */}
-            {signatureConfirmed && signatureDataUrl && (
-              <div className="flex items-center gap-4">
-                <div className="border border-border rounded-lg p-3 bg-white">
-                  <img
-                    src={signatureDataUrl}
-                    alt="Your signature"
-                    className="h-12 object-contain"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={resetSignature}
-                  className="text-sm text-muted-foreground hover:text-foreground transition-colors underline underline-offset-2"
-                >
-                  Change signature
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Step 2: Place Signature */}
-        {file && signatureConfirmed && signatureDataUrl && !result && (
-          <div className="bg-card border border-border rounded-xl p-6 space-y-5">
-            <div className="flex items-center gap-3">
-              <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center">
-                2
-              </span>
-              <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider">
-                Place Signature
-              </h3>
-            </div>
-
-            {/* Page navigator */}
-            {pageCount > 1 && (
-              <div className="space-y-2">
-                <div className="flex items-center gap-3">
+      {!file ? (
+        <>
+          {error && (
+            <p role="alert" className="mb-4 rounded-[6px] border border-destructive/25 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
+              {error}
+            </p>
+          )}
+          <FileDropZone accept=".pdf" files={files} onFiles={addFiles} onRemove={removeFile} label="Drop your PDF here or click to browse" />
+        </>
+      ) : (
+        <ToolWorkspace
+          stage={
+            <>
+              {pageCount > 1 && (
+                <div className="flex items-center gap-2 text-[13px] text-[var(--ink)]">
                   <button
                     type="button"
-                    onClick={() => {
-                      setSelectedPage((p) => Math.max(1, p - 1));
-                      setSignaturePosition(null);
-                    }}
+                    onClick={() => goToPage(selectedPage - 1)}
                     disabled={selectedPage <= 1}
-                    className="p-1.5 rounded-md border border-border bg-background text-foreground hover:bg-muted disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                     aria-label="Previous page"
+                    className="grid size-8 place-items-center border border-[var(--line)] hover:border-[var(--ink)] disabled:pointer-events-none disabled:opacity-30"
                   >
-                    <ChevronLeft className="w-4 h-4" />
+                    <ChevronLeft className="size-4" />
                   </button>
-                  <span className="text-sm font-medium text-foreground">
-                    Page {selectedPage} of {pageCount}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedPage((p) => Math.min(pageCount, p + 1));
-                      setSignaturePosition(null);
-                    }}
-                    disabled={selectedPage >= pageCount}
-                    className="p-1.5 rounded-md border border-border bg-background text-foreground hover:bg-muted disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                    aria-label="Next page"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                  <div className="ml-auto flex items-center gap-2">
-                    <label
-                      htmlFor="goto-page"
-                      className="text-xs text-muted-foreground"
-                    >
-                      Go to
-                    </label>
+                  <label className="flex items-center gap-1.5 font-mono text-[12px] text-[var(--ink-soft)]">
+                    Page
                     <input
-                      id="goto-page"
                       type="number"
                       min={1}
                       max={pageCount}
-                      value=""
-                      placeholder={String(selectedPage)}
+                      value={selectedPage}
                       onChange={(e) => {
                         const val = parseInt(e.target.value, 10);
-                        if (val >= 1 && val <= pageCount) {
-                          setSelectedPage(val);
-                          setSignaturePosition(null);
-                          e.target.value = "";
-                        }
+                        if (val >= 1 && val <= pageCount) goToPage(val);
                       }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          const val = parseInt(
-                            (e.target as HTMLInputElement).value,
-                            10
-                          );
-                          if (val >= 1 && val <= pageCount) {
-                            setSelectedPage(val);
-                            setSignaturePosition(null);
-                            (e.target as HTMLInputElement).value = "";
-                          }
-                        }
-                      }}
-                      className="w-16 h-8 px-2 text-center text-sm bg-background border border-border rounded-md focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                      className="h-8 w-12 rounded-[3px] border border-[var(--line)] bg-[var(--paper)] text-center text-[var(--ink)] outline-none focus:border-[var(--ink)] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                     />
-                  </div>
+                    of {pageCount}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => goToPage(selectedPage + 1)}
+                    disabled={selectedPage >= pageCount}
+                    aria-label="Next page"
+                    className="grid size-8 place-items-center border border-[var(--line)] hover:border-[var(--ink)] disabled:pointer-events-none disabled:opacity-30"
+                  >
+                    <ChevronRight className="size-4" />
+                  </button>
                 </div>
-              </div>
-            )}
-
-            {/* Page preview with click-to-place */}
-            <div className="space-y-2">
-              <p className="text-sm text-muted-foreground">
-                Click to place your signature, then drag to reposition
-              </p>
-              <div className="overflow-auto rounded-lg border border-border bg-muted/30 p-4 flex justify-center">
-                <SignaturePlacement
-                  file={file}
-                  pageNumber={selectedPage}
-                  signatureUrl={signatureDataUrl}
-                  position={signaturePosition}
-                  onPositionChange={setSignaturePosition}
-                />
-              </div>
-              {signaturePosition && (
-                <p className="text-xs text-success dark:text-success flex items-center gap-1">
-                  <Check className="w-3.5 h-3.5" />
-                  Signature positioned on page {selectedPage}
-                </p>
               )}
-            </div>
-          </div>
-        )}
-
-        {/* Error display */}
-        {error && (
-          <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-sm">
-            {error}
-          </div>
-        )}
-
-        {/* Action buttons */}
-        {file && !result && (
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              onClick={handleSign}
-              disabled={!canApplySignature}
-              size="lg"
-            >
-              {isProcessing ? (
-                <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Signing PDF...
-                </>
-              ) : (
-                <>
-                  <PenLine className="w-4 h-4 mr-2" />
-                  Apply Signature
-                </>
+              <div className={stage}>
+                {signedFile ? (
+                  <PdfPagePreview key={resultFilename} file={signedFile} pageNumber={selectedPage} width={600} className="max-w-full [&_canvas]:h-auto [&_canvas]:max-w-full" />
+                ) : signatureConfirmed && signatureDataUrl ? (
+                  <SignaturePlacement
+                    file={file}
+                    pageNumber={selectedPage}
+                    signatureUrl={signatureDataUrl}
+                    position={signaturePosition}
+                    onPositionChange={setSignaturePosition}
+                    scale={signatureScale}
+                    onScaleChange={setSignatureScale}
+                  />
+                ) : (
+                  <PdfPagePreview file={file} pageNumber={selectedPage} width={600} className="max-w-full [&_canvas]:h-auto [&_canvas]:max-w-full" />
+                )}
+              </div>
+            </>
+          }
+          panel={
+            <>
+              <PanelGroup label="File">
+                <FileDropZone accept=".pdf" files={files} onFiles={addFiles} onRemove={removeFile} />
+              </PanelGroup>
+              {!result && (
+                <PanelGroup
+                  label="Signature"
+                  aside={
+                    signatureConfirmed && (
+                      <button type="button" onClick={resetSignature} className="text-[12px] text-[var(--ink-soft)] underline underline-offset-2 hover:text-[var(--ink)]">
+                        Change
+                      </button>
+                    )
+                  }
+                >
+                  {signatureEditor}
+                  {signatureConfirmed && !signaturePosition && (
+                    <p className="text-[13px] text-[var(--ink-soft)]">Click the page to place it.</p>
+                  )}
+                  {signatureConfirmed && signaturePosition && (
+                    <label className="block space-y-1">
+                      <span className="flex justify-between text-[12px] text-[var(--ink-soft)]">
+                        Size <span className="font-mono text-[var(--ink)]">{Math.round(signatureScale * 100)}%</span>
+                      </span>
+                      <input
+                        type="range"
+                        min={MIN_SIGNATURE_SCALE * 100}
+                        max={MAX_SIGNATURE_SCALE * 100}
+                        value={Math.round(signatureScale * 100)}
+                        onChange={(e) => setSignatureScale(parseInt(e.target.value) / 100)}
+                        className="w-full cursor-pointer accent-[var(--ink)]"
+                      />
+                    </label>
+                  )}
+                </PanelGroup>
               )}
-            </Button>
-          </div>
-        )}
-
-        {/* Result section */}
-        {result && (
-          <div className="space-y-4">
-            <div className="p-3 bg-success/10 border border-success/20 rounded-lg text-success dark:text-success text-sm flex items-center gap-2">
-              <Check className="w-4 h-4 shrink-0" />
-              Signature applied successfully. Click &quot;Download&quot; to save
-              your file.
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <Button onClick={download} size="lg">
-                <Download className="w-4 h-4 mr-2" />
-                Download {resultFilename}
-              </Button>
-              <Button onClick={reset} variant="ghost" size="lg">
-                <RotateCcw className="w-4 h-4 mr-2" />
-                Sign Another
-              </Button>
-            </div>
-          </div>
-        )}
-      </div>
+              <ToolActions
+                label={
+                  <>
+                    <PenLine className="mr-2 size-4" />
+                    Sign PDF
+                  </>
+                }
+                busyLabel="Signing..."
+                onRun={handleSign}
+                disabled={!canApplySignature}
+                busy={isProcessing}
+                error={error}
+                done={!!result}
+                onDownload={download}
+                result={result}
+                resultName={resultFilename}
+                onReset={reset}
+                filename={resultFilename}
+              />
+            </>
+          }
+        />
+      )}
     </ToolPageLayout>
   );
 }

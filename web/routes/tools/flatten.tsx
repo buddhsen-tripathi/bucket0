@@ -1,9 +1,10 @@
 
 import { useCallback, useState } from "react";
-import { Loader2, Download, RotateCcw } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import ToolPageLayout from "@/components/pdf-tools/ToolPageLayout";
 import FileDropZone from "@/components/pdf-tools/FileDropZone";
+import PdfPagePreview from "@/components/pdf-tools/PdfPagePreview";
+import { PanelGroup, ToolActions, ToolWorkspace, stage } from "@/components/pdf-tools/ToolWorkspace";
+import { cn } from "@/lib/shared/utils";
 import { PDF_TOOLS } from "@/components/pdf-tools/tool-config";
 import { usePdfTool } from "@/hooks/usePdfTool";
 import { nextMeta } from "@/web/compat/meta";
@@ -39,11 +40,9 @@ export default function FlattenPdfPage() {
 
       if (!newFiles[0]) return;
 
+      const { loadPdf, ENCRYPTED_PDF_MESSAGE } = await import("@/lib/shared/load-pdf");
       try {
-        const { PDFDocument } = await import("pdf-lib");
-        const src = await PDFDocument.load(await newFiles[0].arrayBuffer(), {
-          ignoreEncryption: true,
-        });
+        const src = await loadPdf(newFiles[0]);
         const count = src.getPageCount();
         if (count > MAX_PAGES) {
           setError(
@@ -53,7 +52,12 @@ export default function FlattenPdfPage() {
           return;
         }
         setPageCount(count);
-      } catch {
+      } catch (err) {
+        if (err instanceof Error && err.message === ENCRYPTED_PDF_MESSAGE) {
+          setError(err.message);
+          removeFile(0);
+          return;
+        }
         setError("Failed to read PDF file. Please upload a valid PDF.");
       }
     },
@@ -130,91 +134,78 @@ export default function FlattenPdfPage() {
     }
   }, [file, quality, setError, setIsProcessing, setResult]);
 
+  const dropZone = (
+    <FileDropZone
+      accept=".pdf"
+      multiple={false}
+      files={files}
+      onFiles={handleFiles}
+      onRemove={() => removeFile(0)}
+      label="Drop your PDF here or click to browse"
+    />
+  );
+
   return (
     <ToolPageLayout tool={tool}>
-      <div className="space-y-6">
-        <FileDropZone
-          accept=".pdf"
-          multiple={false}
-          files={files}
-          onFiles={handleFiles}
-          onRemove={() => removeFile(0)}
-          label="Drop your PDF here or click to browse"
-          sublabel="Single PDF up to 100MB"
-        />
-
-        {file && (
-          <div className="bg-card border border-border rounded-xl p-4 space-y-3">
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <h3 className="text-sm font-medium text-foreground">Flatten Settings</h3>
+      {!file ? (
+        <>
+          {error && (
+            <p role="alert" className="mb-4 rounded-[6px] border border-destructive/25 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
+              {error}
+            </p>
+          )}
+          {dropZone}
+        </>
+      ) : (
+        <ToolWorkspace
+          stage={
+            <div className={cn(stage, "flex-col gap-3")}>
+              <PdfPagePreview file={file} pageNumber={1} width={600} className="max-w-full [&_canvas]:h-auto [&_canvas]:max-w-full" />
               {pageCount > 0 && (
-                <span className="text-xs text-muted-foreground">
+                <p className="font-mono text-[12px] text-[var(--ink-soft)]">
                   {pageCount} {pageCount === 1 ? "page" : "pages"}
-                </span>
+                </p>
               )}
             </div>
-
-            <p className="text-xs text-muted-foreground">
-              Flattening converts each page into a static image layer. Form fields, annotations,
-              and signatures become non-editable.
-            </p>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-muted-foreground">Output quality</span>
-                <span className="font-mono text-foreground">{quality}%</span>
-              </div>
-              <input
-                type="range"
-                min={70}
-                max={100}
-                step={5}
-                value={quality}
-                onChange={(e) => setQuality(Number(e.target.value))}
-                className="w-full accent-primary"
+          }
+          panel={
+            <>
+              <PanelGroup label="File">{dropZone}</PanelGroup>
+              <PanelGroup label="Quality" aside={<span className="font-mono text-[12px] text-[var(--ink)]">{quality}%</span>}>
+                <input
+                  type="range"
+                  min={70}
+                  max={100}
+                  step={5}
+                  value={quality}
+                  onChange={(e) => {
+                    setQuality(Number(e.target.value));
+                    setResult(null);
+                  }}
+                  aria-label="Output quality"
+                  className="w-full accent-[var(--ink)]"
+                />
+              </PanelGroup>
+              <ToolActions
+                label="Flatten PDF"
+                busyLabel="Flattening..."
+                onRun={handleFlatten}
+                busy={isProcessing}
+                error={error}
+                done={!!result}
+                onDownload={download}
+                result={result}
+                resultName={resultFilename}
+                onReset={() => {
+                  reset();
+                  setPageCount(0);
+                }}
+                filename={resultFilename}
               />
-            </div>
-          </div>
-        )}
-
-        {error && (
-          <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-sm">
-            {error}
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center gap-3">
-          <Button onClick={handleFlatten} disabled={!file || isProcessing} size="lg">
-            {isProcessing ? (
-              <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                Flattening...
-              </>
-            ) : (
-              "Flatten PDF"
-            )}
-          </Button>
-
-          {result && (
-            <Button onClick={download} variant="outline" size="lg">
-              <Download className="w-4 h-4 mr-2" />
-              Download ({resultFilename})
-            </Button>
-          )}
-
-          <Button
-            onClick={() => {
-              reset();
-              setPageCount(0);
-            }}
-            variant="ghost"
-            size="lg"
-          >
-            <RotateCcw className="w-4 h-4 mr-2" />
-            Reset
-          </Button>
-        </div>
-      </div>
+            </>
+          }
+        />
+      )}
     </ToolPageLayout>
   );
 }

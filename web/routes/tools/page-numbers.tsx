@@ -1,12 +1,14 @@
 
-import { useState, useCallback } from "react";
-import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
-import { Loader2, Download, RotateCcw } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { useState, useCallback, useEffect } from "react";
+import { rgb, StandardFonts, type PDFDocument, type PDFFont } from "pdf-lib";
 import ToolPageLayout from "@/components/pdf-tools/ToolPageLayout";
 import FileDropZone from "@/components/pdf-tools/FileDropZone";
+import PdfPagePreview from "@/components/pdf-tools/PdfPagePreview";
+import { PagePager, PanelGroup, ToolActions, ToolWorkspace, field, stage } from "@/components/pdf-tools/ToolWorkspace";
 import { PDF_TOOLS } from "@/components/pdf-tools/tool-config";
 import { usePdfTool } from "@/hooks/usePdfTool";
+import { usePdfPagePreview, type PageEditor } from "@/hooks/usePdfPagePreview";
+import { loadPdf } from "@/lib/shared/load-pdf";
 import { cn } from "@/lib/shared/utils";
 import { nextMeta } from "@/web/compat/meta";
 
@@ -82,6 +84,13 @@ function calculatePosition(
   return { x, y };
 }
 
+/** One Helvetica per document, shared by all its pages. */
+const fonts = new WeakMap<PDFDocument, Promise<PDFFont>>();
+function helvetica(doc: PDFDocument) {
+  if (!fonts.has(doc)) fonts.set(doc, doc.embedFont(StandardFonts.Helvetica));
+  return fonts.get(doc)!;
+}
+
 export default function PageNumbersPage() {
   const {
     files,
@@ -95,6 +104,7 @@ export default function PageNumbersPage() {
     setResult,
     download,
     reset,
+    resultFilename,
   } = usePdfTool();
 
   const [position, setPosition] = useState<Position>("bottom-center");
@@ -104,6 +114,37 @@ export default function PageNumbersPage() {
   const [margin, setMargin] = useState(30);
 
   const file = files[0] ?? null;
+
+  const [previewPage, setPreviewPage] = useState(1);
+
+  /** Draws the number on one page; used for both the live preview and the output. */
+  const edit = useCallback<PageEditor>(
+    async (doc, page, i, totalPages) => {
+      const font = await helvetica(doc);
+      const pageNum = startNumber + i;
+      const last = totalPages + startNumber - 1;
+      const text =
+        format === "plain"
+          ? `${pageNum}`
+          : format === "page"
+            ? `Page ${pageNum}`
+            : format === "fraction"
+              ? `${pageNum} / ${last}`
+              : `Page ${pageNum} of ${last}`;
+
+      const { width, height } = page.getSize();
+      const textWidth = font.widthOfTextAtSize(text, fontSize);
+      const { x, y } = calculatePosition(position, width, height, textWidth, fontSize, margin);
+      page.drawText(text, { x, y, size: fontSize, font, color: rgb(0, 0, 0) });
+    },
+    [position, format, startNumber, fontSize, margin]
+  );
+
+  const live = usePdfPagePreview(file, previewPage - 1, edit);
+  useEffect(() => setPreviewPage(1), [file]);
+
+  // A finished file no longer matches once a setting changes.
+  useEffect(() => setResult(null), [edit, setResult]);
 
   const handleAddPageNumbers = useCallback(async () => {
     if (!file) {
@@ -115,50 +156,9 @@ export default function PageNumbersPage() {
     setError(null);
 
     try {
-      const pdf = await PDFDocument.load(await file.arrayBuffer(), {
-        ignoreEncryption: true,
-      });
-      const font = await pdf.embedFont(StandardFonts.Helvetica);
+      const pdf = await loadPdf(file);
       const pages = pdf.getPages();
-      const totalPages = pages.length;
-
-      pages.forEach((page, i) => {
-        const pageNum = startNumber + i;
-        let text = "";
-        switch (format) {
-          case "plain":
-            text = `${pageNum}`;
-            break;
-          case "page":
-            text = `Page ${pageNum}`;
-            break;
-          case "fraction":
-            text = `${pageNum} / ${totalPages + startNumber - 1}`;
-            break;
-          case "pageOf":
-            text = `Page ${pageNum} of ${totalPages + startNumber - 1}`;
-            break;
-        }
-
-        const { width, height } = page.getSize();
-        const textWidth = font.widthOfTextAtSize(text, fontSize);
-        const { x, y } = calculatePosition(
-          position,
-          width,
-          height,
-          textWidth,
-          fontSize,
-          margin
-        );
-
-        page.drawText(text, {
-          x,
-          y,
-          size: fontSize,
-          font,
-          color: rgb(0, 0, 0),
-        });
-      });
+      for (const [i, page] of pages.entries()) await edit(pdf, page, i, pages.length);
 
       const bytes = await pdf.save();
       const blob = new Blob([bytes as BlobPart], { type: "application/pdf" });
@@ -172,187 +172,131 @@ export default function PageNumbersPage() {
     } finally {
       setIsProcessing(false);
     }
-  }, [file, position, format, startNumber, fontSize, margin, setIsProcessing, setError, setResult]);
+  }, [file, edit, setIsProcessing, setError, setResult]);
+
+  const dropZone = (
+    <FileDropZone
+      accept=".pdf"
+      files={files}
+      onFiles={addFiles}
+      onRemove={removeFile}
+      label="Drop your PDF here or click to browse"
+    />
+  );
 
   return (
     <ToolPageLayout tool={tool}>
-      <div className="space-y-6">
-        {/* File drop zone */}
-        <FileDropZone
-          accept=".pdf"
-          files={files}
-          onFiles={addFiles}
-          onRemove={removeFile}
-          label="Drop your PDF here or click to browse"
-          sublabel="Select a PDF to add page numbers"
-        />
-
-        {/* Configuration options */}
-        {file && (
-          <div className="bg-card border border-border rounded-xl p-6 space-y-5">
-            <h3 className="text-sm font-semibold text-foreground tracking-tight">
-              Page Number Options
-            </h3>
-
-            {/* Position grid */}
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground">
-                Position
-              </label>
-              <div className="inline-flex flex-col gap-1 p-2 bg-muted/50 rounded-lg">
-                {POSITION_GRID.map((row, rowIndex) => (
-                  <div key={rowIndex} className="flex gap-1">
-                    {row.map((pos) => (
-                      <button
-                        key={pos}
-                        type="button"
-                        onClick={() => setPosition(pos)}
-                        title={POSITION_LABELS[pos]}
-                        className={cn(
-                          "w-10 h-10 rounded-md transition-all duration-150 flex items-center justify-center",
-                          "border text-xs font-medium",
-                          position === pos
-                            ? "bg-primary text-primary-foreground border-primary shadow-sm"
-                            : "bg-background border-border text-muted-foreground hover:bg-muted hover:text-foreground hover:border-primary/40"
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            "w-2 h-2 rounded-full transition-colors",
-                            position === pos
-                              ? "bg-primary-foreground"
-                              : "bg-muted-foreground/40"
-                          )}
-                        />
-                      </button>
-                    ))}
-                  </div>
-                ))}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {POSITION_LABELS[position]}
-              </p>
-            </div>
-
-            {/* Format */}
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground">
-                Format
-              </label>
-              <select
-                value={format}
-                onChange={(e) => setFormat(e.target.value as Format)}
-                className="h-10 px-3 bg-background border border-border rounded-md text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none w-full"
-              >
-                {FORMAT_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label} ({opt.example})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Starting number, Font size, Margin in a row */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="space-y-2">
-                <label className="text-sm font-medium text-foreground">
-                  Starting Number
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  value={startNumber}
-                  onChange={(e) =>
-                    setStartNumber(Math.max(1, parseInt(e.target.value) || 1))
-                  }
-                  className="w-full h-10 px-3 bg-background border border-border rounded-md text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-sm font-medium text-foreground">
-                  Font Size
-                </label>
-                <input
-                  type="number"
-                  min={6}
-                  max={72}
-                  value={fontSize}
-                  onChange={(e) =>
-                    setFontSize(
-                      Math.min(72, Math.max(6, parseInt(e.target.value) || 12))
-                    )
-                  }
-                  className="w-full h-10 px-3 bg-background border border-border rounded-md text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-sm font-medium text-foreground">
-                  Margin (pt)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={200}
-                  value={margin}
-                  onChange={(e) =>
-                    setMargin(
-                      Math.min(200, Math.max(0, parseInt(e.target.value) || 30))
-                    )
-                  }
-                  className="w-full h-10 px-3 bg-background border border-border rounded-md text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none"
-                />
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Error display */}
-        {error && (
-          <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-sm">
-            {error}
-          </div>
-        )}
-
-        {/* Action buttons */}
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            onClick={handleAddPageNumbers}
-            disabled={isProcessing || !file}
-            size="lg"
-          >
-            {isProcessing ? (
-              <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                Adding Page Numbers...
-              </>
-            ) : (
-              "Add Page Numbers"
-            )}
-          </Button>
-
-          {result && (
+      {!file ? (
+        dropZone
+      ) : (
+        <ToolWorkspace
+          stage={
             <>
-              <Button onClick={download} variant="outline" size="lg">
-                <Download className="w-4 h-4 mr-2" />
-                Download numbered.pdf
-              </Button>
-              <Button onClick={reset} variant="ghost" size="lg">
-                <RotateCcw className="w-4 h-4 mr-2" />
-                Start Over
-              </Button>
+              <div className={stage}>
+                <PdfPagePreview
+                  file={live.preview ?? file}
+                  pageNumber={live.preview ? 1 : previewPage}
+                  width={600}
+                  className="max-w-full [&_canvas]:h-auto [&_canvas]:max-w-full"
+                />
+              </div>
+              {live.error && <p className="text-[13px] text-destructive">{live.error}</p>}
+              <PagePager page={previewPage} count={live.pageCount} onChange={setPreviewPage} />
             </>
-          )}
-        </div>
-
-        {/* Success message */}
-        {result && (
-          <div className="p-3 bg-success/10 border border-success/20 rounded-lg text-success dark:text-success text-sm">
-            Page numbers added successfully. Click &quot;Download&quot; to save your file.
-          </div>
-        )}
-      </div>
+          }
+          panel={
+            <>
+              <PanelGroup label="File">{dropZone}</PanelGroup>
+              <PanelGroup label="Position" aside={<span className="text-[12px] text-[var(--ink-soft)]">{POSITION_LABELS[position]}</span>}>
+                <div className="inline-grid grid-cols-3 gap-1 rounded-[6px] border border-[var(--line)] bg-[var(--paper)] p-1">
+                  {POSITION_GRID.flat().map((pos) => (
+                    <button
+                      key={pos}
+                      type="button"
+                      onClick={() => setPosition(pos)}
+                      title={POSITION_LABELS[pos]}
+                      aria-label={POSITION_LABELS[pos]}
+                      aria-pressed={position === pos}
+                      className={cn(
+                        "grid size-9 place-items-center transition-colors",
+                        position === pos ? "bg-[var(--ink)]" : "hover:bg-[var(--line)]"
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "size-1.5 rounded-full",
+                          position === pos ? "bg-[var(--paper)]" : "bg-[var(--ink-soft)]/50"
+                        )}
+                      />
+                    </button>
+                  ))}
+                </div>
+              </PanelGroup>
+              <PanelGroup label="Format">
+                <select
+                  value={format}
+                  onChange={(e) => setFormat(e.target.value as Format)}
+                  aria-label="Format"
+                  className={field}
+                >
+                  {FORMAT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label} ({opt.example})
+                    </option>
+                  ))}
+                </select>
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="space-y-1 text-[12px] text-[var(--ink-soft)]">
+                    Start at
+                    <input
+                      type="number"
+                      min={1}
+                      value={startNumber}
+                      onChange={(e) => setStartNumber(Math.max(1, parseInt(e.target.value) || 1))}
+                      className={field}
+                    />
+                  </label>
+                  <label className="space-y-1 text-[12px] text-[var(--ink-soft)]">
+                    Size
+                    <input
+                      type="number"
+                      min={6}
+                      max={72}
+                      value={fontSize}
+                      onChange={(e) => setFontSize(Math.min(72, Math.max(6, parseInt(e.target.value) || 12)))}
+                      className={field}
+                    />
+                  </label>
+                  <label className="space-y-1 text-[12px] text-[var(--ink-soft)]">
+                    Margin
+                    <input
+                      type="number"
+                      min={0}
+                      max={200}
+                      value={margin}
+                      onChange={(e) => setMargin(Math.min(200, Math.max(0, parseInt(e.target.value) || 0)))}
+                      className={field}
+                    />
+                  </label>
+                </div>
+              </PanelGroup>
+              <ToolActions
+                label="Add page numbers"
+                busyLabel="Adding..."
+                onRun={handleAddPageNumbers}
+                busy={isProcessing}
+                error={error}
+                done={!!result}
+                onDownload={download}
+                result={result}
+                resultName={resultFilename}
+                onReset={reset}
+                filename="numbered.pdf"
+              />
+            </>
+          }
+        />
+      )}
     </ToolPageLayout>
   );
 }

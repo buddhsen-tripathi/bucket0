@@ -5,11 +5,10 @@ import {
   CopyCopiedIcon,
   CopyIcon,
   ExternalLinkSquareIcon,
-  GithubIcon,
   SearchIcon,
   SidebarMenuIcon,
 } from "@/components/icons";
-import { container, eyebrow, GITHUB_URL } from "@/components/site/styles";
+import { container, eyebrow } from "@/components/site/styles";
 import { cn } from "@/lib/shared/utils";
 
 export interface NavGroup {
@@ -187,23 +186,6 @@ function NavList({ groups, active, onNavigate }: { groups: NavGroup[]; active: s
         );
       })}
     </nav>
-  );
-}
-
-function GithubNote() {
-  return (
-    <a
-      href={GITHUB_URL}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="group flex items-start gap-2.5 rounded-[8px] border border-[var(--line)] px-3 py-2.5 text-[13px] leading-snug transition-colors hover:border-[var(--ink-soft)]"
-    >
-      <GithubIcon aria-hidden className="mt-px size-4 shrink-0" />
-      <span>
-        <span className="block font-medium text-[var(--ink)]">Bucket0 is open source</span>
-        <span className="text-[var(--ink-soft)]">Read the code on GitHub</span>
-      </span>
-    </a>
   );
 }
 
@@ -394,7 +376,6 @@ export function DocsLayout({
               <div className={cn(container, "max-h-[70vh] space-y-5 overflow-y-auto py-5")}>
                 <SearchBox onSearch={(q) => { setMenuOpen(false); return search(q); }} />
                 <NavList groups={groups} active={activeSection} onNavigate={() => setMenuOpen(false)} />
-                <GithubNote />
               </div>
             </motion.div>
           )}
@@ -406,9 +387,6 @@ export function DocsLayout({
           <div className="sticky top-16 flex h-[calc(100vh-4rem)] flex-col gap-6 overflow-y-auto pt-10 pb-8 [scrollbar-width:thin]">
             <SearchBox onSearch={search} />
             <NavList groups={groups} active={activeSection} />
-            <div className="mt-auto">
-              <GithubNote />
-            </div>
           </div>
         </aside>
 

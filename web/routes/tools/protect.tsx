@@ -1,21 +1,13 @@
 
 import { useState, useCallback, useMemo } from "react";
-import {
-  Loader2,
-  Download,
-  Lock,
-  Eye,
-  EyeOff,
-  Info,
-  RotateCcw,
-  Check,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Lock, Eye, EyeOff } from "lucide-react";
 import { cn } from "@/lib/shared/utils";
 import { usePdfTool } from "@/hooks/usePdfTool";
 import { PDF_TOOLS } from "@/components/pdf-tools/tool-config";
 import ToolPageLayout from "@/components/pdf-tools/ToolPageLayout";
 import FileDropZone from "@/components/pdf-tools/FileDropZone";
+import PdfPagePreview from "@/components/pdf-tools/PdfPagePreview";
+import { PanelGroup, ToolActions, ToolWorkspace, field, stage } from "@/components/pdf-tools/ToolWorkspace";
 import { nextMeta } from "@/web/compat/meta";
 
 const tool = PDF_TOOLS.find((t) => t.slug === "protect")!;
@@ -80,6 +72,7 @@ export default function ProtectPdfPage() {
     setError,
     reset,
     download,
+    resultFilename,
   } = usePdfTool();
 
   const [password, setPassword] = useState("");
@@ -156,26 +149,8 @@ export default function ProtectPdfPage() {
     setError(null);
 
     try {
-      const { PDFDocument } = await import("pdf-lib");
-      const arrayBuffer = await file.arrayBuffer();
-      const pdfDoc = await PDFDocument.load(arrayBuffer, {
-        ignoreEncryption: true,
-      });
-
-      // Update PDF metadata with Bucket0 producer tag and protection metadata
-      pdfDoc.setProducer("Bucket0 PDF Tools");
-      pdfDoc.setCreator("Bucket0 PDF Tools");
-
-      // Store permission flags in the subject metadata as a structured marker
-      const permMeta = [
-        `protected:true`,
-        `printing:${permissions.allowPrinting}`,
-        `copying:${permissions.allowCopying}`,
-        `modifying:${permissions.allowModifying}`,
-      ].join(";");
-      pdfDoc.setSubject(permMeta);
-
-      const pdfBytes = await pdfDoc.save();
+      const { protectPdf } = await import("@/lib/pdf/mupdf-tools.client");
+      const pdfBytes = protectPdf(await file.arrayBuffer(), password, permissions);
       const blob = new Blob([pdfBytes as BlobPart], { type: "application/pdf" });
 
       const baseName = file.name.replace(/\.pdf$/i, "");
@@ -199,297 +174,151 @@ export default function ProtectPdfPage() {
     setResult,
   ]);
 
+  const dropZone = (
+    <FileDropZone
+      accept=".pdf"
+      multiple={false}
+      files={files}
+      onFiles={handleFiles}
+      onRemove={handleRemove}
+      label="Drop your PDF here or click to browse"
+    />
+  );
+
+  const passwordInput = (
+    id: string,
+    label: string,
+    value: string,
+    onChange: (value: string) => void,
+    shown: boolean,
+    toggle: () => void,
+    invalid = false
+  ) => (
+    <label htmlFor={id} className="block space-y-1 text-[12px] text-[var(--ink-soft)]">
+      {label}
+      <span className="relative block">
+        <input
+          id={id}
+          type={shown ? "text" : "password"}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className={cn(field, "pr-10", invalid && "border-destructive/60")}
+        />
+        <button
+          type="button"
+          onClick={toggle}
+          aria-label={shown ? "Hide password" : "Show password"}
+          className="absolute top-1/2 right-2.5 -translate-y-1/2 p-0.5 text-[var(--ink-soft)] hover:text-[var(--ink)]"
+        >
+          {shown ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+        </button>
+      </span>
+    </label>
+  );
+
   return (
     <ToolPageLayout tool={tool}>
-      <div className="space-y-6">
-        {/* File upload */}
-        {!result && (
-          <FileDropZone
-            accept=".pdf"
-            multiple={false}
-            files={files}
-            onFiles={handleFiles}
-            onRemove={handleRemove}
-            label="Drop your PDF here or click to browse"
-            sublabel="Single PDF file, up to 100MB"
-          />
-        )}
-
-        {/* Error */}
-        {error && (
-          <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-sm">
-            {error}
-          </div>
-        )}
-
-        {/* Protection options */}
-        {file && !result && (
-          <div className="space-y-6">
-            {/* Info banner */}
-            <div className="flex gap-3 p-4 bg-warning/10 dark:bg-warning/20 border border-warning/30 dark:border-warning/30 rounded-lg">
-              <Info className="w-5 h-5 text-warning shrink-0 mt-0.5" />
-              <p className="text-sm text-warning dark:text-warning">
-                PDF password protection requires native encryption support.
-                This tool currently re-saves your PDF with updated metadata and
-                permission markers. Full encryption support is coming soon.
+      {!file ? (
+        <>
+          {error && (
+            <p role="alert" className="mb-4 rounded-[6px] border border-destructive/25 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
+              {error}
+            </p>
+          )}
+          {dropZone}
+        </>
+      ) : (
+        <ToolWorkspace
+          stage={
+            <div className={cn(stage, "flex-col gap-3")}>
+              <PdfPagePreview file={file} pageNumber={1} width={600} className="max-w-full [&_canvas]:h-auto [&_canvas]:max-w-full" />
+              <p className="flex items-center gap-1.5 font-mono text-[12px] text-[var(--ink-soft)]">
+                {result && <Lock aria-hidden className="size-3.5" />}
+                {file.name}
               </p>
             </div>
-
-            {/* Password configuration card */}
-            <div className="bg-card border border-border rounded-xl p-6 space-y-5">
-              <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider">
-                Password
-              </h3>
-
-              {/* Password input */}
-              <div className="space-y-2">
-                <label
-                  htmlFor="pdf-password"
-                  className="text-sm font-medium text-foreground"
-                >
-                  Password
-                </label>
-                <div className="relative">
-                  <input
-                    id="pdf-password"
-                    type={showPassword ? "text" : "password"}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter a password"
-                    className={cn(
-                      "w-full h-10 px-3 pr-10 rounded-lg border bg-background text-foreground text-sm",
-                      "placeholder:text-muted-foreground",
-                      "focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary",
-                      "transition-colors",
-                      "border-border"
+          }
+          panel={
+            <>
+              <PanelGroup label="File">{dropZone}</PanelGroup>
+              {!result && (
+                <>
+                  <PanelGroup label="Password">
+                    {passwordInput("pdf-password", "Password", password, setPassword, showPassword, () =>
+                      setShowPassword((v) => !v)
                     )}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-foreground transition-colors"
-                    aria-label={
-                      showPassword ? "Hide password" : "Show password"
-                    }
-                  >
-                    {showPassword ? (
-                      <EyeOff className="w-4 h-4" />
-                    ) : (
-                      <Eye className="w-4 h-4" />
+                    {strength !== "none" && (
+                      <div className="flex items-center gap-2">
+                        <div className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--line)]">
+                          <div
+                            className={cn(
+                              "h-full rounded-full transition-all duration-300",
+                              STRENGTH_CONFIG[strength].barClass,
+                              STRENGTH_CONFIG[strength].width
+                            )}
+                          />
+                        </div>
+                        <span className={cn("text-[12px] font-medium", STRENGTH_CONFIG[strength].colorClass)}>
+                          {STRENGTH_CONFIG[strength].label}
+                        </span>
+                      </div>
                     )}
-                  </button>
-                </div>
-
-                {/* Password strength indicator */}
-                {strength !== "none" && (
-                  <div className="space-y-1.5">
-                    <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
-                      <div
-                        className={cn(
-                          "h-full rounded-full transition-all duration-300",
-                          STRENGTH_CONFIG[strength].barClass,
-                          STRENGTH_CONFIG[strength].width
-                        )}
-                      />
-                    </div>
-                    <p
-                      className={cn(
-                        "text-xs font-medium",
-                        STRENGTH_CONFIG[strength].colorClass
-                      )}
-                    >
-                      {STRENGTH_CONFIG[strength].label}
-                      {strength === "weak" &&
-                        " — use at least 8 characters with mixed types"}
-                      {strength === "medium" &&
-                        " — add more length or special characters for stronger protection"}
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {/* Confirm password input */}
-              <div className="space-y-2">
-                <label
-                  htmlFor="pdf-confirm-password"
-                  className="text-sm font-medium text-foreground"
-                >
-                  Confirm Password
-                </label>
-                <div className="relative">
-                  <input
-                    id="pdf-confirm-password"
-                    type={showConfirmPassword ? "text" : "password"}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter the password"
-                    className={cn(
-                      "w-full h-10 px-3 pr-10 rounded-lg border bg-background text-foreground text-sm",
-                      "placeholder:text-muted-foreground",
-                      "focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary",
-                      "transition-colors",
+                    {passwordInput(
+                      "pdf-confirm-password",
+                      "Confirm password",
+                      confirmPassword,
+                      setConfirmPassword,
+                      showConfirmPassword,
+                      () => setShowConfirmPassword((v) => !v),
                       confirmPassword.length > 0 && !passwordsMatch
-                        ? "border-destructive/60 dark:border-destructive"
-                        : "border-border"
                     )}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirmPassword((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-foreground transition-colors"
-                    aria-label={
-                      showConfirmPassword ? "Hide password" : "Show password"
-                    }
-                  >
-                    {showConfirmPassword ? (
-                      <EyeOff className="w-4 h-4" />
-                    ) : (
-                      <Eye className="w-4 h-4" />
+                    {confirmPassword.length > 0 && !passwordsMatch && (
+                      <p className="text-[12px] text-destructive">Passwords do not match</p>
                     )}
-                  </button>
-                </div>
-                {confirmPassword.length > 0 && !passwordsMatch && (
-                  <p className="text-xs text-destructive dark:text-destructive">
-                    Passwords do not match
-                  </p>
-                )}
-                {confirmPassword.length > 0 && passwordsMatch && (
-                  <p className="text-xs text-success dark:text-success flex items-center gap-1">
-                    <Check className="w-3 h-3" />
-                    Passwords match
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {/* Permissions card */}
-            <div className="bg-card border border-border rounded-xl p-6 space-y-4">
-              <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider">
-                Permissions
-              </h3>
-              <p className="text-xs text-muted-foreground -mt-2">
-                Control what users can do with the protected PDF
-              </p>
-
-              <div className="space-y-3">
-                {(
-                  [
-                    {
-                      key: "allowPrinting" as const,
-                      label: "Allow printing",
-                      description: "Users can print the document",
-                    },
-                    {
-                      key: "allowCopying" as const,
-                      label: "Allow copying text",
-                      description:
-                        "Users can select and copy text from the document",
-                    },
-                    {
-                      key: "allowModifying" as const,
-                      label: "Allow modifying",
-                      description:
-                        "Users can edit, annotate, or fill forms in the document",
-                    },
-                  ] as const
-                ).map(({ key, label, description }) => (
-                  <label
-                    key={key}
-                    className="flex items-start gap-3 p-3 rounded-lg hover:bg-muted/40 transition-colors cursor-pointer"
-                  >
-                    <div className="pt-0.5">
-                      <button
-                        type="button"
-                        role="checkbox"
-                        aria-checked={permissions[key]}
-                        onClick={() => togglePermission(key)}
-                        className={cn(
-                          "w-5 h-5 rounded border-2 flex items-center justify-center transition-all duration-150",
-                          permissions[key]
-                            ? "bg-primary border-primary"
-                            : "border-border bg-background hover:border-primary/50"
-                        )}
-                      >
-                        {permissions[key] && (
-                          <Check className="w-3 h-3 text-primary-foreground" />
-                        )}
-                      </button>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-foreground">
+                  </PanelGroup>
+                  <PanelGroup label="Permissions">
+                    {(
+                      [
+                        { key: "allowPrinting", label: "Allow printing" },
+                        { key: "allowCopying", label: "Allow copying text" },
+                        { key: "allowModifying", label: "Allow modifying" },
+                      ] as const
+                    ).map(({ key, label }) => (
+                      <label key={key} className="flex cursor-pointer items-center gap-2.5 text-[13.5px] text-[var(--ink)]">
+                        <input
+                          type="checkbox"
+                          checked={permissions[key]}
+                          onChange={() => togglePermission(key)}
+                          className="size-4 accent-[var(--ink)]"
+                        />
                         {label}
-                      </p>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        {description}
-                      </p>
-                    </div>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            {/* Action button */}
-            <div className="flex justify-center pt-2">
-              <Button
-                size="lg"
-                onClick={handleProtect}
-                disabled={!canProtect}
-                className="min-w-[200px]"
-              >
-                {isProcessing ? (
+                      </label>
+                    ))}
+                  </PanelGroup>
+                </>
+              )}
+              <ToolActions
+                label={
                   <>
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    Protecting...
-                  </>
-                ) : (
-                  <>
-                    <Lock className="w-4 h-4 mr-2" />
+                    <Lock className="mr-2 size-4" />
                     Protect PDF
                   </>
-                )}
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {/* Result */}
-        {result && (
-          <div className="text-center space-y-4">
-            <div className="p-6 bg-card border border-border rounded-xl">
-              <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-3">
-                <Lock className="w-6 h-6 text-primary" />
-              </div>
-              <h3 className="text-lg font-semibold text-foreground mb-1">
-                PDF Protected
-              </h3>
-              <p className="text-sm text-muted-foreground mb-4">
-                Your PDF has been processed with updated metadata and permission
-                markers.
-              </p>
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                <Button onClick={download} size="lg">
-                  <Download className="w-4 h-4 mr-2" />
-                  Download Protected PDF
-                </Button>
-                <Button variant="outline" size="lg" onClick={handleReset}>
-                  <RotateCcw className="w-4 h-4 mr-2" />
-                  Protect Another
-                </Button>
-              </div>
-            </div>
-
-            {/* Reminder banner in result state */}
-            <div className="flex gap-3 p-4 bg-warning/10 dark:bg-warning/20 border border-warning/30 dark:border-warning/30 rounded-lg">
-              <Info className="w-5 h-5 text-warning shrink-0 mt-0.5" />
-              <p className="text-sm text-warning dark:text-warning">
-                This PDF has been re-saved with Bucket0 metadata. For strong
-                password encryption, consider using a desktop PDF application
-                such as Adobe Acrobat or LibreOffice.
-              </p>
-            </div>
-          </div>
-        )}
-      </div>
+                }
+                busyLabel="Protecting..."
+                onRun={handleProtect}
+                disabled={!canProtect}
+                busy={isProcessing}
+                error={error}
+                done={!!result}
+                onDownload={download}
+                result={result}
+                resultName={resultFilename}
+                onReset={handleReset}
+              />
+            </>
+          }
+        />
+      )}
     </ToolPageLayout>
   );
 }

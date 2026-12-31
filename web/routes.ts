@@ -2,6 +2,7 @@ import { index, layout, route, type RouteConfig } from "@react-router/dev/routes
 
 const TOOLS = [
   "annotate",
+  "compress-files",
   "compress-image",
   "convert-image",
   "crop-image",
@@ -15,12 +16,14 @@ const TOOLS = [
   "page-numbers",
   "protect",
   "redact",
+  "remove-metadata",
   "reduce-image-noise",
   "resize-image",
   "rotate-image",
   "sign",
   "split",
   "unlock",
+  "unzip",
   "watermark",
   "watermark-image",
 ];

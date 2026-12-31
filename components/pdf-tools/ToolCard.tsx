@@ -1,54 +1,33 @@
-import type { PointerEvent } from "react";
+import type { CSSProperties } from "react";
 import Link from "@/web/compat/link";
 import { ArrowRightIcon } from "@/components/icons";
+import lilac from "@/components/site/brush/lilac-sm.webp";
 import type { Tool } from "./tool-config";
 
-/** Records the pointer position on the card so its spotlight and lit edge follow the cursor. */
-function track(e: PointerEvent<HTMLElement>) {
-  const r = e.currentTarget.getBoundingClientRect();
-  e.currentTarget.style.setProperty("--x", `${e.clientX - r.left}px`);
-  e.currentTarget.style.setProperty("--y", `${e.clientY - r.top}px`);
-}
+/** The brush texture is applied only on hover, so it is fetched the first time someone hovers a card. */
+const texture = { "--texture": `url(${lilac})` } as CSSProperties;
 
-const glow = "pointer-events-none absolute inset-0 rounded-[inherit] opacity-0 transition-opacity duration-300 group-hover:opacity-100";
-
-/** One tool in a directory grid: icon, name, one line on what it does, and its path. */
+/** One tool in a directory grid: icon, name and one line on what it does. */
 export default function ToolCard({ tool }: { tool: Tool }) {
   const Icon = tool.icon;
 
   return (
     <Link
       href={`/tools/${tool.slug}`}
-      onPointerMove={track}
-      className="group relative isolate flex h-full rounded-[10px] bg-[var(--line)] p-px outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ink)]"
+      style={texture}
+      className="group flex h-full flex-col rounded-[10px] border border-[var(--line)] bg-[var(--paper-card)] p-5 outline-none transition-[border-color,box-shadow,translate] duration-200 hover:border-[var(--ink)] hover:shadow-[0_18px_36px_-24px_rgb(0_0_0/0.5)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ink)] motion-safe:hover:-translate-y-0.5"
     >
-      {/* The edge: a violet light under the 1px border that follows the pointer. */}
-      <span
-        aria-hidden
-        className={glow}
-        style={{ background: "radial-gradient(300px circle at var(--x, 50%) var(--y, 50%), var(--violet), transparent 65%)" }}
-      />
-      <div className="relative flex w-full flex-col overflow-hidden rounded-[9px] bg-[var(--paper-card)] p-5">
-        <span
+      <div className="flex items-start justify-between gap-4">
+        <span className="grid size-9 place-items-center rounded-[7px] border border-[var(--line)] bg-[var(--paper)] bg-cover bg-center text-[var(--ink)] transition-colors duration-200 group-hover:border-[#141317] group-hover:text-[#141317] group-hover:[background-image:var(--texture)]">
+          <Icon aria-hidden strokeWidth={1.6} className="size-[18px]" />
+        </span>
+        <ArrowRightIcon
           aria-hidden
-          className={glow}
-          style={{ background: "radial-gradient(320px circle at var(--x, 50%) var(--y, 50%), var(--violet-soft), transparent 70%)" }}
+          className="size-4 -translate-x-1 text-[var(--ink)] opacity-0 transition-[opacity,transform] duration-200 group-hover:translate-x-0 group-hover:opacity-100"
         />
-        <div className="relative flex items-start justify-between gap-4">
-          <span className="grid size-9 place-items-center rounded-[7px] border border-[var(--line)] bg-[var(--paper)] text-[var(--ink)] transition-colors duration-300 group-hover:border-[var(--ink)] group-hover:bg-[var(--ink)] group-hover:text-[var(--paper)]">
-            <Icon aria-hidden strokeWidth={1.6} className="size-[18px]" />
-          </span>
-          <ArrowRightIcon
-            aria-hidden
-            className="size-4 -translate-x-1 text-[var(--ink)] opacity-0 transition-[opacity,transform] duration-200 group-hover:translate-x-0 group-hover:opacity-100"
-          />
-        </div>
-        <h3 className="relative mt-5 text-[15px] font-medium tracking-[-0.01em] text-[var(--ink)]">{tool.name}</h3>
-        <p className="relative mt-1.5 text-[13.5px] leading-relaxed text-[var(--ink-soft)]">{tool.description}</p>
-        <p className="relative mt-auto pt-4 font-mono text-[11.5px] text-[var(--ink-soft)] transition-colors group-hover:text-[var(--violet)]">
-          /tools/{tool.slug}
-        </p>
       </div>
+      <h3 className="mt-5 text-[15px] font-medium tracking-[-0.01em] text-[var(--ink)]">{tool.name}</h3>
+      <p className="mt-1.5 text-[13.5px] leading-relaxed text-[var(--ink-soft)]">{tool.description}</p>
     </Link>
   );
 }

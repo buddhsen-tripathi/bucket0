@@ -1,10 +1,9 @@
 
-import { useState, useCallback, useRef, useEffect } from "react";
-import { Loader2, Download, RotateCcw } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { useState, useCallback, useRef, useEffect, type ReactNode } from "react";
 import { cn } from "@/lib/shared/utils";
 import ToolPageLayout from "@/components/pdf-tools/ToolPageLayout";
 import FileDropZone from "@/components/pdf-tools/FileDropZone";
+import { PanelGroup, ToolActions, ToolWorkspace, field, stage } from "@/components/pdf-tools/ToolWorkspace";
 import { IMAGE_TOOLS } from "@/components/pdf-tools/tool-config";
 import { useImageTool } from "@/hooks/useImageTool";
 import { getOutputFormat, exceedsCanvasLimit } from "@/lib/shared/image-format-utils";
@@ -22,11 +21,11 @@ type WatermarkPosition =
 
 const POSITIONS: { id: WatermarkPosition; label: string }[] = [
   { id: "center", label: "Center" },
-  { id: "top-left", label: "Top Left" },
-  { id: "top-right", label: "Top Right" },
-  { id: "bottom-left", label: "Bottom Left" },
-  { id: "bottom-right", label: "Bottom Right" },
-  { id: "tile", label: "Tile (Repeat)" },
+  { id: "top-left", label: "Top left" },
+  { id: "top-right", label: "Top right" },
+  { id: "bottom-left", label: "Bottom left" },
+  { id: "bottom-right", label: "Bottom right" },
+  { id: "tile", label: "Tile" },
 ];
 
 interface WatermarkSettings {
@@ -81,33 +80,24 @@ function drawWatermark(
       }
     }
   } else {
-    let x: number;
-    let y: number;
-    const pad = fontSize * 0.8;
+    // Corners: keep the whole rotated text inside the image, a margin away from the edges.
+    const pad = fontSize * 0.5;
+    const textW = ctx.measureText(text).width;
+    const cos = Math.abs(Math.cos(radians));
+    const sin = Math.abs(Math.sin(radians));
+    const halfW = (textW * cos + fontSize * sin) / 2;
+    const halfH = (textW * sin + fontSize * cos) / 2;
+    const left = pad + halfW;
+    const right = w - pad - halfW;
+    const top = pad + halfH;
+    const bottom = h - pad - halfH;
 
-    switch (position) {
-      case "top-left":
-        x = pad;
-        y = pad;
-        break;
-      case "top-right":
-        x = w - pad;
-        y = pad;
-        break;
-      case "bottom-left":
-        x = pad;
-        y = h - pad;
-        break;
-      case "bottom-right":
-        x = w - pad;
-        y = h - pad;
-        break;
-      case "center":
-      default:
-        x = w / 2;
-        y = h / 2;
-        break;
-    }
+    let x = w / 2;
+    let y = h / 2;
+    if (position === "top-left" || position === "bottom-left") x = left;
+    if (position === "top-right" || position === "bottom-right") x = right;
+    if (position === "top-left" || position === "top-right") y = top;
+    if (position === "bottom-left" || position === "bottom-right") y = bottom;
 
     ctx.translate(x, y);
     ctx.rotate(radians);
@@ -131,6 +121,7 @@ export default function WatermarkImagePage() {
     setResult,
     download,
     reset,
+    resultFilename,
   } = useImageTool();
 
   const [settings, setSettings] = useState<WatermarkSettings>({
@@ -174,6 +165,9 @@ export default function WatermarkImagePage() {
     };
     drawWatermark(ctx, drawW, drawH, previewSettings);
   }, [imageEl, settings]);
+
+  // A finished file no longer matches once a setting changes.
+  useEffect(() => setResult(null), [settings, setResult]);
 
   const handleApply = useCallback(async () => {
     if (!imageEl || !file) {
@@ -232,181 +226,148 @@ export default function WatermarkImagePage() {
     setSettings({ ...DEFAULT_SETTINGS });
   }, [reset]);
 
+  const dropZone = (
+    <FileDropZone
+      accept="image/*"
+      files={file ? [file] : []}
+      onFiles={(files) => setFile(files[0] || null)}
+      onRemove={() => resetAll()}
+      label="Drop your image here or click to browse"
+      sublabel="Any image format up to 100MB"
+    />
+  );
+
+  const rangeRow = (label: string, value: string, input: ReactNode) => (
+    <label className="block space-y-1">
+      <span className="flex items-center justify-between text-[13px] text-[var(--ink)]">
+        {label}
+        <span className="font-mono text-[12px]">{value}</span>
+      </span>
+      {input}
+    </label>
+  );
+
   return (
     <ToolPageLayout tool={tool}>
-      <div className="space-y-6">
-        <FileDropZone
-          accept="image/*"
-          files={file ? [file] : []}
-          onFiles={(files) => setFile(files[0] || null)}
-          onRemove={() => resetAll()}
-          label="Drop your image here or click to browse"
-          sublabel="Any image format up to 100MB"
-        />
-
-        {file && imageUrl && imageEl && (
-          <>
-            {/* Live preview */}
-            <div className="bg-card border border-border rounded-xl p-4">
-              <h3 className="text-sm font-medium text-foreground mb-3">Preview</h3>
-              <div className="flex justify-center">
-                <canvas ref={previewRef} className="rounded-lg" />
+      {!(file && imageUrl && imageEl) ? (
+        dropZone
+      ) : (
+        <ToolWorkspace
+          stage={
+            <div className={stage}>
+              <div className="flex w-full justify-center">
+                <canvas ref={previewRef} className="rounded-[4px]" />
               </div>
             </div>
-
-            {/* Watermark controls */}
-            <div className="bg-card border border-border rounded-xl p-4 space-y-4">
-              <h3 className="text-sm font-medium text-foreground">Watermark Settings</h3>
-
-              {/* Text */}
-              <div className="space-y-1.5">
-                <label className="text-xs text-muted-foreground">Text</label>
+          }
+          panel={
+            <>
+              <PanelGroup label="File">{dropZone}</PanelGroup>
+              <PanelGroup label="Text">
                 <input
                   type="text"
                   value={settings.text}
                   onChange={(e) => update("text", e.target.value)}
-                  placeholder="Enter watermark text"
-                  className="w-full px-3 py-2 bg-background border border-border rounded-lg text-sm text-foreground"
+                  placeholder="Watermark text"
+                  aria-label="Watermark text"
+                  className={field}
                 />
-              </div>
-
-              {/* Font size */}
-              <div className="space-y-1.5">
-                <div className="flex justify-between">
-                  <label className="text-xs text-muted-foreground">Font Size</label>
-                  <span className="text-xs font-mono text-foreground">{settings.fontSize}px</span>
-                </div>
-                <input
-                  type="range"
-                  min={12}
-                  max={200}
-                  step={4}
-                  value={settings.fontSize}
-                  onChange={(e) => update("fontSize", Number(e.target.value))}
-                  className="w-full accent-primary"
-                />
-              </div>
-
-              {/* Color and opacity row */}
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs text-muted-foreground">Color</label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={settings.color}
-                      onChange={(e) => update("color", e.target.value)}
-                      className="w-8 h-8 rounded border border-border cursor-pointer"
-                    />
-                    <input
-                      type="text"
-                      value={settings.color}
-                      onChange={(e) => update("color", e.target.value)}
-                      className="flex-1 px-2 py-1.5 bg-background border border-border rounded-lg text-xs font-mono text-foreground"
-                    />
-                  </div>
-                </div>
-                <div className="space-y-1.5">
-                  <div className="flex justify-between">
-                    <label className="text-xs text-muted-foreground">Opacity</label>
-                    <span className="text-xs font-mono text-foreground">{settings.opacity}%</span>
-                  </div>
+                <div className="flex items-center gap-2">
                   <input
-                    type="range"
-                    min={5}
-                    max={100}
-                    step={5}
-                    value={settings.opacity}
-                    onChange={(e) => update("opacity", Number(e.target.value))}
-                    className="w-full accent-primary"
+                    type="color"
+                    value={settings.color}
+                    onChange={(e) => update("color", e.target.value)}
+                    aria-label="Color"
+                    className="h-10 w-10 shrink-0 cursor-pointer rounded-[6px] border border-[var(--line)] bg-[var(--paper)] p-1"
+                  />
+                  <input
+                    type="text"
+                    value={settings.color}
+                    onChange={(e) => update("color", e.target.value)}
+                    aria-label="Color hex"
+                    className={cn(field, "font-mono text-[13px]")}
                   />
                 </div>
-              </div>
-
-              {/* Rotation */}
-              <div className="space-y-1.5">
-                <div className="flex justify-between">
-                  <label className="text-xs text-muted-foreground">Rotation</label>
-                  <span className="text-xs font-mono text-foreground">{settings.rotation}°</span>
+              </PanelGroup>
+              <PanelGroup label="Style">
+                <div className="space-y-3.5">
+                  {rangeRow(
+                    "Size",
+                    `${settings.fontSize}px`,
+                    <input
+                      type="range"
+                      min={12}
+                      max={200}
+                      step={4}
+                      value={settings.fontSize}
+                      onChange={(e) => update("fontSize", Number(e.target.value))}
+                      className="w-full accent-[var(--ink)]"
+                    />
+                  )}
+                  {rangeRow(
+                    "Opacity",
+                    `${settings.opacity}%`,
+                    <input
+                      type="range"
+                      min={5}
+                      max={100}
+                      step={5}
+                      value={settings.opacity}
+                      onChange={(e) => update("opacity", Number(e.target.value))}
+                      className="w-full accent-[var(--ink)]"
+                    />
+                  )}
+                  {rangeRow(
+                    "Rotation",
+                    `${settings.rotation}°`,
+                    <input
+                      type="range"
+                      min={-90}
+                      max={90}
+                      step={5}
+                      value={settings.rotation}
+                      onChange={(e) => update("rotation", Number(e.target.value))}
+                      className="w-full accent-[var(--ink)]"
+                    />
+                  )}
                 </div>
-                <input
-                  type="range"
-                  min={-90}
-                  max={90}
-                  step={5}
-                  value={settings.rotation}
-                  onChange={(e) => update("rotation", Number(e.target.value))}
-                  className="w-full accent-primary"
-                />
-              </div>
-
-              {/* Position */}
-              <div className="space-y-2">
-                <label className="text-xs text-muted-foreground">Position</label>
-                <div className="flex flex-wrap gap-2">
+              </PanelGroup>
+              <PanelGroup label="Position">
+                <div className="grid grid-cols-3 gap-1.5">
                   {POSITIONS.map((p) => (
                     <button
                       key={p.id}
                       type="button"
                       onClick={() => update("position", p.id)}
+                      aria-pressed={settings.position === p.id}
                       className={cn(
-                        "px-3 py-1.5 text-xs rounded-lg border transition-colors",
+                        "border px-2 py-1.5 text-[12.5px] font-medium transition-colors",
                         settings.position === p.id
-                          ? "bg-primary text-primary-foreground border-primary"
-                          : "border-border text-muted-foreground hover:text-foreground hover:border-primary/50"
+                          ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--paper)]"
+                          : "border-[var(--line)] text-[var(--ink-soft)] hover:border-[var(--ink)] hover:text-[var(--ink)]"
                       )}
                     >
                       {p.label}
                     </button>
                   ))}
                 </div>
-              </div>
-            </div>
-          </>
-        )}
-
-        {error && (
-          <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-sm">
-            {error}
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            onClick={handleApply}
-            disabled={isProcessing || !file}
-            size="lg"
-          >
-            {isProcessing ? (
-              <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                Applying...
-              </>
-            ) : (
-              "Apply Watermark"
-            )}
-          </Button>
-
-          {result && (
-            <>
-              <Button onClick={download} variant="outline" size="lg">
-                <Download className="w-4 h-4 mr-2" />
-                Download
-              </Button>
-              <Button onClick={resetAll} variant="ghost" size="lg">
-                <RotateCcw className="w-4 h-4 mr-2" />
-                Start Over
-              </Button>
+              </PanelGroup>
+              <ToolActions
+                label="Apply watermark"
+                busyLabel="Applying..."
+                onRun={handleApply}
+                busy={isProcessing}
+                error={error}
+                done={!!result}
+                onDownload={download}
+                result={result}
+                resultName={resultFilename}
+                onReset={resetAll}
+              />
             </>
-          )}
-        </div>
-
-        {result && (
-          <div className="p-3 bg-success/10 border border-success/20 rounded-lg text-success dark:text-success text-sm">
-            Watermark applied successfully. Click &quot;Download&quot; to save.
-          </div>
-        )}
-      </div>
+          }
+        />
+      )}
     </ToolPageLayout>
   );
 }
